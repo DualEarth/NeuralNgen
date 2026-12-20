@@ -11,7 +11,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: python -m pip install ".[test]"
+      - run: python -m pip install ".[test,terrain]"
       - run: python -m pytest -q
-      - run: ruff check src tests analysis
-      - run: ruff format --check src tests analysis
+      - run: ruff check src tests analysis scripts
+      - run: ruff format --check src tests analysis scripts

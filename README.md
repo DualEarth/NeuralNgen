@@ -1,8 +1,20 @@
 # NeuralNgen
 
-Train an LSTM on CAMELS-US daily or hourly series. Compare spatial and temporal batching using the same scoring code.
+NeuralNgen trains hydrological LSTMs for NextGen. The CAMELS-US workflow compares spatial and temporal batches. The distributed workflow learns local runoff through connected river networks. A regional fit can share one LSTM across independent basins.
 
-## Quick start
+## Distributed OWP LSTM
+
+Follow the [distributed training and NextGen guide](docs/distributed.md) to fit hourly divide runoff from routed gauge observations, swap terrain attributes, export a BMI realization and route native outputs. The CPU example generates synthetic inputs in a new directory.
+
+```sh
+python -m pip install -e '.[distributed]'
+python -m neuralngen.distributed example demo
+python -m neuralngen.distributed train demo/case.json demo/run
+```
+
+The [development journal](development_logs_and_review/distributed.md) records numerical checks and integration results. The [three-hour review and follow-up](development_logs_and_review/distributed_review.md) covers defects, fixes and remaining risks. Field skill and official OWP attribute compatibility remain unverified.
+
+## CAMELS-US quick start
 
 Run from the repository root. The included CPU example uses gauges 01022500 and 01031500 under /data/CAMELS_US. Adjust data_dir and the basin files for a different installation. Use configs/config_hourly.yml for a temporal AORC example or configs/config_daily.yml for the 50-site GPU experiment. The tests generate small input files and require no external data.
 
@@ -13,7 +25,7 @@ python -m neuralngen.training.train --config configs/config.yml
 python -m neuralngen.utils.plot_batches --config configs/config.yml --num_batches 1
 ```
 
-Use the run directory printed by training. Each checkpoint has a matching optimizer and random state sidecar, training scalers, resolved config, metadata and validation scores. To resume at an epoch boundary, increase epochs in the input YAML and pass --resume with the weights file. Use the same training data and settings. A new run directory keeps previous results intact.
+Use the run directory printed by training. Each checkpoint has a matching optimizer and random state sidecar, training scalers, resolved config, metadata and validation scores. To resume at an epoch boundary, increase epochs in the input YAML and pass --resume with the weights file. Keep the training data, ordered basin list, batching, objective, dropout and gradient clipping settings unchanged. Keep each weights file with its matching .state.pt sidecar. New sidecars check the weight file digest and basin order on resume. Older sidecars lack these checks. A new run directory keeps previous results intact.
 
 ```sh
 RUN=runs/your_run_directory
