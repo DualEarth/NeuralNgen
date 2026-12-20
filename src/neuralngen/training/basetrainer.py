@@ -128,6 +128,45 @@ class BaseTrainer:
                 metrics_path=self.run_dir / f"validation_epoch{epoch:03d}.csv",
             )
 
+    def _train_epoch(self, epoch, epoch_losses):
+        """Run one training epoch. Override in subclasses for different strategies."""
+        all_pairs = self.train_dataset.samples.copy()
+        random.shuffle(all_pairs)
+
+        batch_size = self.cfg.batch_sites
+        batches = [all_pairs[i:i + batch_size] for i in range(0, len(all_pairs), batch_size)]
+
+        pbar = tqdm(batches, desc=f"Epoch {epoch}")
+        for batch_pairs in pbar:
+            batch_samples = [
+                self.train_dataset._load_window(basin, start_idx)
+                for basin, start_idx in batch_pairs
+            ]
+            batch = custom_collate(batch_samples)
+
+            x_d = batch["x_d"].to(self.device)
+            x_s = batch["x_s"].to(self.device)
+            y = batch["y"].to(self.device)
+
+            distance_matrix = compute_distance_matrix(batch["x_info"], normalize=True)
+
+            preds = self.model(x_d, x_s)
+            seq_len = self.cfg.sequence_length
+            y_hat = preds["y_hat"][..., seq_len:, :]
+            y_true = y[..., seq_len:, :]
+
+            loss, loss_components = self.criterion(
+                prediction={"y_hat": y_hat},
+                data={"y": y_true, "distance_matrix": distance_matrix},
+            )
+
+            self.optimizer.zero_grad()
+            loss.backward()
+            self.optimizer.step()
+
+            epoch_losses.append(loss.item())
+            pbar.set_postfix({"loss": loss.item()})
+
     def _save_model(self, epoch):
         path = self.run_dir / f"model_epoch{epoch:03d}.pt"
         torch.save(self.model.state_dict(), path)

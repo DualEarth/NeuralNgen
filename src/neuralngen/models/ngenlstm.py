@@ -86,7 +86,7 @@ class NgenLSTM(nn.Module):
         state=None,
     ) -> dict[str, torch.Tensor]:
         """
-        Forward pass.
+        Forward pass with optional persistent hidden state.
 
         Parameters
         ----------
@@ -94,6 +94,9 @@ class NgenLSTM(nn.Module):
             Dynamic input features, shape [batch, seq_len, dynamic_input_size]
         static_inputs : torch.Tensor, optional
             Static input features, shape [batch, static_input_size]
+        hidden_state : tuple(torch.Tensor, torch.Tensor), optional
+            ``(h_0, c_0)`` each of shape ``[1, batch, hidden_size]``.
+            If *None* the LSTM starts from zero state (standard behaviour).
 
         state : optional (hidden, cell) tuple, each [1, batch, hidden_size]
 
