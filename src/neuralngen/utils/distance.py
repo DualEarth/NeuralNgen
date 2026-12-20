@@ -30,8 +30,11 @@ def haversine_distance(lat1, lon1, lat2, lon2, radius_km=6371.0):
     dlat = lat2_rad - lat1_rad
     dlon = lon2_rad - lon1_rad
 
-    a = np.sin(dlat / 2.0) ** 2 + np.cos(lat1_rad) * np.cos(lat2_rad) * np.sin(dlon / 2.0) ** 2
-    c = 2 * np.arcsin(np.sqrt(a))
+    a = (
+        np.sin(dlat / 2.0) ** 2
+        + np.cos(lat1_rad) * np.cos(lat2_rad) * np.sin(dlon / 2.0) ** 2
+    )
+    c = 2 * np.arcsin(np.sqrt(np.clip(a, 0, 1)))
 
     return radius_km * c
 
@@ -59,14 +62,13 @@ def compute_distance_matrix(x_info, normalize=False):
     lats = np.array([site["gauge_lat"] for site in x_info])
     lons = np.array([site["gauge_lon"] for site in x_info])
 
-    n_sites = len(lats)
-
-    dist_mat = np.zeros((n_sites, n_sites), dtype=np.float32)
-
-    for i in range(n_sites):
-        for j in range(n_sites):
-            dist_mat[i, j] = haversine_distance(lats[i], lons[i], lats[j], lons[j])
-
+    if (
+        not np.isfinite([lats, lons]).all()
+        or (np.abs(lats) > 90).any()
+        or (np.abs(lons) > 180).any()
+    ):
+        raise ValueError("Invalid gauge coordinates")
+    dist_mat = haversine_distance(lats[:, None], lons[:, None], lats, lons)
     if normalize:
         max_val = dist_mat.max()
         if max_val > 0:

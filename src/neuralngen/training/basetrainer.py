@@ -1,97 +1,132 @@
-# src/neuralngen/training/basetrainer.py
+"""Train over aligned site batches or within-basin time chunks."""
 
-import math
+import json
 import random
-import time
+import subprocess
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import torch
 from tqdm import tqdm
 
-from neuralngen.dataset.collate import custom_collate
+from neuralngen.dataset.batches import batches, predict_batch
 from neuralngen.training.loss import ngenLoss
 from neuralngen.utils.distance import compute_distance_matrix
 from neuralngen.validate.epoch_validation import validate_epoch
 
 
+def seed_all(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
 class BaseTrainer:
-    """Core training scaffold for NeuralNgen models.
-
-    Handles common training infrastructure: model and device setup, dataset
-    initialization, optimizer configuration, checkpointing, and the
-    train/validate loop. Subclasses can override ``_train_epoch()`` to
-    implement alternative training strategies (e.g., chronological
-    batching with hidden-state carryover).
-
-    The default ``_train_epoch()`` uses random-shuffle batching.
-    """
-
     def __init__(self, cfg, model, dataset_class):
+        cfg.validate()
         self.cfg = cfg
-        self.model = model
-        self.dataset_class = dataset_class
-
-        self.device = torch.device(
-            cfg.device if cfg.device else "cuda" if torch.cuda.is_available() else "cpu"
-        )
-        self.model.to(self.device)
-
-        self._set_seed()
-
-        self.run_dir = self._create_run_dir()
-
-        self.train_dataset = dataset_class(
-            cfg,
-            is_train=True,
-            period="train",
-            run_dir=self.run_dir,
-            do_load_scalers=True,
-        )
-
-        num_basins = len(getattr(self.train_dataset, "all_basins_with_samples", []))
-        if num_basins == 0:
-            raise RuntimeError("Training dataset contains no basins with time windows to sample.")
-
-        total_windows = self.train_dataset.total_windows
-        batch_size = self.cfg.batch_sites
-
-        coverage_factor = self.cfg.epoch_coverage_factor
-        self.num_train_batches_per_epoch = coverage_factor * math.ceil(total_windows / batch_size)
-
-        print(
-            f"Training will run for {self.num_train_batches_per_epoch} batches per epoch "
-            f"({total_windows} total time windows across {num_basins} unique basins, "
-            f"batch size {batch_size}, coverage factor {coverage_factor})."
-        )
-
+        self.device = torch.device(cfg.device or "cpu")
+        self.model = model.to(self.device)
+        self.mode = getattr(cfg, "batch_mode", "spatial")
+        self.persistent = getattr(cfg, "persistent_state", False)
+        self.stride = getattr(cfg, "train_stride", cfg.batch_timesteps)
+        self.criterion = ngenLoss(cfg)
         self.optimizer = torch.optim.Adam(self.model.parameters(), lr=cfg.learning_rate)
-        self.criterion = ngenLoss(self.cfg)
-
-    def _set_seed(self):
-        random.seed(self.cfg.seed)
-        np.random.seed(self.cfg.seed)
-        torch.manual_seed(self.cfg.seed)
-        torch.cuda.manual_seed_all(self.cfg.seed)
-
-    def _create_run_dir(self):
-        timestamp = time.strftime("%Y%m%d-%H%M%S")
-        run_dir = Path(self.cfg.output_dir) / f"{self.cfg.experiment_name}_{timestamp}"
-        run_dir.mkdir(parents=True, exist_ok=True)
-        return run_dir
+        seed_all(cfg.seed)
+        self.run_dir = (
+            Path(cfg.output_dir)
+            / f"{cfg.experiment_name}_{datetime.now():%Y%m%d-%H%M%S-%f}"
+        )
+        self.run_dir.mkdir(parents=True, exist_ok=False)
+        saved = cfg.as_dict()
+        for key, value in saved.items():
+            if isinstance(value, Path):
+                saved[key] = value.resolve()
+        saved.update(
+            batch_mode=self.mode,
+            persistent_state=self.persistent,
+            train_stride=self.stride,
+            nse_reduction=self.criterion.reduction,
+            validation_batch_mode=getattr(cfg, "validation_batch_mode", self.mode),
+        )
+        type(cfg)(saved).dump(self.run_dir / "config.yml")
+        try:
+            revision = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"],
+                cwd=Path(__file__).parent,
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        except (OSError, subprocess.CalledProcessError):
+            revision = None
+        (self.run_dir / "metadata.json").write_text(
+            json.dumps(
+                {
+                    "revision": revision,
+                    "torch": str(torch.__version__),
+                    "seed": cfg.seed,
+                }
+            )
+        )
+        self.train_dataset = dataset_class(cfg, period="train", run_dir=self.run_dir)
+        self.validation_dataset = dataset_class(
+            cfg, period="validation", run_dir=self.run_dir
+        )
+        if not self.train_dataset:
+            raise ValueError("No training data after warm-up")
+        if not self.validation_dataset:
+            raise ValueError("No validation data after warm-up")
+        self.start_epoch = 1
 
     def train(self):
-        for epoch in range(1, self.cfg.epochs + 1):
+        cfg = self.cfg
+        for epoch in range(self.start_epoch, cfg.epochs + 1):
             self.model.train()
-            epoch_losses = []
-
-            self._train_epoch(epoch, epoch_losses)
-
-            mean_loss = np.mean(epoch_losses) if epoch_losses else float("nan")
-            print(f"Epoch {epoch} finished. Mean loss: {mean_loss:.4f}")
-
+            losses = []
+            for _ in range(cfg.epoch_coverage_factor):
+                states = {} if self.persistent else None
+                stream = batches(
+                    self.train_dataset,
+                    self.mode,
+                    persistent=self.persistent,
+                    shuffle=True,
+                    stride=self.stride,
+                )
+                for batch in tqdm(stream, desc=f"Epoch {epoch}", leave=False):
+                    pred, y = predict_batch(self.model, batch, self.device, states)
+                    if not torch.isfinite(y).any():
+                        continue
+                    data = {"y": y}
+                    if cfg.variogram_weight:
+                        data["distance_matrix"] = compute_distance_matrix(
+                            batch["x_info"], normalize=True
+                        )
+                    loss, _ = self.criterion({"y_hat": pred}, data)
+                    if not loss.requires_grad:
+                        continue
+                    self.optimizer.zero_grad(set_to_none=True)
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(
+                        self.model.parameters(),
+                        getattr(cfg, "clip_gradient_norm", float("inf")),
+                        error_if_nonfinite=True,
+                    )
+                    self.optimizer.step()
+                    losses.append(loss.item())
+            if not losses:
+                raise ValueError("No batches with usable training labels")
+            print(
+                f"Epoch {epoch} | {len(losses)} updates | mean loss {np.mean(losses):.6f}"
+            )
             self._save_model(epoch)
-            validate_epoch(self.model, self.cfg, device=self.device, run_dir=self.run_dir)
+            validate_epoch(
+                self.model,
+                cfg,
+                device=self.device,
+                dataset=self.validation_dataset,
+                metrics_path=self.run_dir / f"validation_epoch{epoch:03d}.csv",
+            )
 
     def _train_epoch(self, epoch, epoch_losses):
         """Run one training epoch. Override in subclasses for different strategies."""
@@ -135,4 +170,59 @@ class BaseTrainer:
     def _save_model(self, epoch):
         path = self.run_dir / f"model_epoch{epoch:03d}.pt"
         torch.save(self.model.state_dict(), path)
-        print(f"Saved model to {path}")
+        alg, keys, pos, has_gauss, cached = np.random.get_state()
+        torch.save(
+            {
+                "epoch": epoch,
+                "optimizer": self.optimizer.state_dict(),
+                "python": random.getstate(),
+                "numpy": (alg, keys.tolist(), pos, has_gauss, cached),
+                "cpu": torch.get_rng_state(),
+                "cuda": torch.cuda.get_rng_state_all()
+                if self.device.type == "cuda"
+                else [],
+            },
+            path.with_suffix(".state.pt"),
+        )
+
+    def resume(self, path):
+        path = Path(path)
+        old = type(self.cfg)(path.parent / "config.yml")
+        current = type(self.cfg)(self.run_dir / "config.yml")
+        for key in (
+            "dataset",
+            "forcings",
+            "dynamic_inputs",
+            "target_variables",
+            "static_attributes",
+            "hidden_size",
+            "train_start_date",
+            "train_end_date",
+            "batch_mode",
+            "batch_timesteps",
+            "batch_sites",
+            "train_stride",
+            "persistent_state",
+            "sequence_length",
+            "learning_rate",
+        ):
+            if old[key] != current[key]:
+                raise ValueError(f"Resume configuration mismatch for {key}")
+        for file in (self.run_dir / "scalers").glob("*.json"):
+            if json.loads(file.read_text()) != json.loads(
+                (path.parent / "scalers" / file.name).read_text()
+            ):
+                raise ValueError(f"Resume scaler mismatch for {file.name}")
+        state = torch.load(
+            path.with_suffix(".state.pt"), map_location="cpu", weights_only=True
+        )
+        self.model.load_state_dict(
+            torch.load(path, map_location="cpu", weights_only=True)
+        )
+        self.optimizer.load_state_dict(state["optimizer"])
+        random.setstate(state["python"])
+        np.random.set_state(state["numpy"])
+        torch.set_rng_state(state["cpu"])
+        if self.device.type == "cuda" and state["cuda"]:
+            torch.cuda.set_rng_state_all(state["cuda"])
+        self.start_epoch = state["epoch"] + 1

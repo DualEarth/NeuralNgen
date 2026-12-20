@@ -1,24 +1,14 @@
 import numpy as np
 
+
 def nse(y_true, y_pred):
-    """
-    Nash-Sutcliffe Efficiency.
-    
-    Parameters
-    ----------
-    y_true : np.ndarray, shape [T]
-    y_pred : np.ndarray, shape [T]
-    
-    Returns
-    -------
-    float
-        NSE value.
-    """
-    mask = ~np.isnan(y_true)
-    y_true = y_true[mask]
-    y_pred = y_pred[mask]
-    if len(y_true) == 0:
+    """Single-target NSE. Undefined for constant observations or invalid predictions."""
+    y, p = np.asarray(y_true, dtype=float), np.asarray(y_pred, dtype=float)
+    if y.shape != p.shape or y.ndim != 1:
+        raise ValueError("Expected matching one-dimensional series")
+    valid = np.isfinite(y)
+    y, p = y[valid], p[valid]
+    if not len(y) or not np.isfinite(p).all():
         return np.nan
-    numerator = np.sum((y_true - y_pred) ** 2)
-    denominator = np.sum((y_true - np.mean(y_true)) ** 2)
-    return 1 - numerator / denominator if denominator > 0 else np.nan
+    denominator = np.square(y - y.mean()).sum()
+    return 1 - np.square(y - p).sum() / denominator if denominator > 0 else np.nan

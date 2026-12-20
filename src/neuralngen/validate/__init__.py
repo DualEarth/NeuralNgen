@@ -1,3 +1,3 @@
-# src/validate/__init__.py
+from .epoch_validation import evaluate, validate_epoch
 
-from .epoch_validation import validate_epoch
+__all__ = ["evaluate", "validate_epoch"]

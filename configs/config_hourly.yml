@@ -1,0 +1,40 @@
+experiment_name: hourly_temporal
+seed: 101
+train_basin_file: configs/example_basins.txt
+validation_basin_file: configs/example_basins.txt
+test_basin_file: configs/example_basins.txt
+train_start_date: "01/01/2011"
+train_end_date: "30/06/2011"
+validation_start_date: "01/01/2012"
+validation_end_date: "30/06/2012"
+test_start_date: "01/01/2013"
+test_end_date: "30/06/2013"
+clip_gradient_norm: 1
+sequence_length: 256
+device: cpu
+epochs: 5
+hidden_size: 32
+learning_rate: 0.0001
+batch_sites: 8
+epoch_coverage_factor: 1
+batch_timesteps: 256
+variogram_weight: 0
+fdc_weight: 0
+residual_weight: 1
+residual_loss: "nse"
+output_dir: ./runs
+dataset: hourly_camels_us
+data_dir: /data/CAMELS_US/
+forcings: aorc_hourly
+dynamic_inputs:
+-  APCP_surface
+-  TMP_2maboveground
+static_attributes:
+  - elev_mean
+  - slope_mean
+target_variables:
+  - QObs(mm/h)
+
+batch_mode: temporal
+validation_batch_mode: temporal
+persistent_state: false

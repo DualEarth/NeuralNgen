@@ -1,0 +1,52 @@
+# CAMELS-US daily, 636 OWP sites, chronological water-year splits.
+experiment_name: daily_636_persistent_nse
+seed: 101
+device: cuda:0
+output_dir: ./runs
+
+dataset: daily_camels_us
+data_dir: /data/CAMELS_US/
+forcings: nldas
+train_basin_file: /data/CAMELS_US/basin_lists/list_636_OWP.txt
+validation_basin_file: /data/CAMELS_US/basin_lists/list_636_OWP.txt
+test_basin_file: /data/CAMELS_US/basin_lists/list_636_OWP.txt
+# Each split has its own 365-day warm-up. Dates are inclusive.
+train_start_date: "01/10/1985"
+train_end_date: "30/09/2005"
+validation_start_date: "01/10/2005"
+validation_end_date: "30/09/2007"
+test_start_date: "01/10/2007"
+test_end_date: "30/09/2011"
+
+dynamic_inputs:
+  - PRCP(mm/day)
+  - SRAD(W/m2)
+static_attributes:
+  - ari_ix_mean
+  - slp_dg_mean
+  - centroid_lat
+  - ele_mt_mean
+  - snw_pc_max
+  - area_sqkm
+target_variables:
+  - QObs(mm/d)
+
+# Truncated backpropagation with chronological state carry per basin.
+persistent_state: true
+batch_mode: spatial
+validation_batch_mode: spatial
+batch_sites: 64
+sequence_length: 365
+batch_timesteps: 320
+train_stride: 320
+epoch_coverage_factor: 1
+hidden_size: 256
+epochs: 100
+learning_rate: 0.0001
+clip_gradient_norm: 1
+
+residual_loss: nse
+nse_reduction: basin
+residual_weight: 1
+variogram_weight: 1
+fdc_weight: 1

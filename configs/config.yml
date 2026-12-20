@@ -1,21 +1,21 @@
 experiment_name: daily_test
 seed: 101
-train_basin_file: /Users/jmframe/CAMELS_data_sample/train_basins.txt
-validation_basin_file: /Users/jmframe/CAMELS_data_sample/train_basins.txt
-test_basin_file: /Users/jmframe/CAMELS_data_sample/test_basins.txt
+train_basin_file: configs/example_basins.txt
+validation_basin_file: configs/example_basins.txt
+test_basin_file: configs/example_basins.txt
 train_start_date: "05/05/1995"
 train_end_date: "09/09/1999"
-validation_start_date: "05/05/1995"
-validation_end_date: "09/09/1999"
-test_start_date: "01/10/1998"
-test_end_date: "01/12/1998"
+validation_start_date: "01/01/2000"
+validation_end_date: "31/12/2001"
+test_start_date: "01/01/2002"
+test_end_date: "31/12/2003"
 clip_gradient_norm: 1
 sequence_length: 256
-device: mps
+device: cpu
 epochs: 5
 hidden_size: 256
 learning_rate: 0.0001
-batch_sites: 15
+batch_sites: 2
 epoch_coverage_factor: 1
 batch_timesteps: 256
 variogram_weight: 0
@@ -24,7 +24,7 @@ residual_weight: 1
 residual_loss: "nse"
 output_dir: ./runs
 dataset: daily_camels_us # hourly_camels_us or daily_camels_us
-data_dir: /Users/jmframe/data/CAMELS_US/
+data_dir: /data/CAMELS_US/
 forcings: nldas # aorc_hourly
 dynamic_inputs:
 -  PRCP(mm/day) # APCP_surface
@@ -34,4 +34,7 @@ static_attributes:
   - slope_mean
 target_variables:
   - QObs(mm/d) # QObs(mm/h)
-persistent_state: false  # Set to true for chronological batching + hidden state carryover
+
+batch_mode: spatial
+validation_batch_mode: spatial
+persistent_state: false

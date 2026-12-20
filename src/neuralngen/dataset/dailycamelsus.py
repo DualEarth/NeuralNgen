@@ -1,12 +1,15 @@
 # src/neuralngen/dataset/dailycamelsus.py
 
-from pathlib import Path
-from typing import Tuple
+from __future__ import annotations
 
-import pandas as pd
+from pathlib import Path
+
 import numpy as np
+import pandas as pd
 
 from neuralngen.dataset.camelsus import CamelsUS
+
+from .basedataset import check_index
 
 
 class DailyCamelsDataset(CamelsUS):
@@ -14,30 +17,6 @@ class DailyCamelsDataset(CamelsUS):
     Dataset for daily CAMELS US data.
     Loads daily forcings and discharge using CAMELS file structure.
     """
-
-    def __init__(
-        self,
-        cfg,
-        is_train: bool,
-        period: str,
-        basin: str = None,
-        additional_features: list = [],
-        id_to_int: dict = {},
-        scaler: dict = {},
-        run_dir=None,
-        do_load_scalers=True,
-    ):
-        super().__init__(
-            cfg=cfg,
-            is_train=is_train,
-            period=period,
-            basin=basin,
-            additional_features=additional_features,
-            id_to_int=id_to_int,
-            scaler=scaler,
-            run_dir=run_dir,
-            do_load_scalers=do_load_scalers,
-        )
 
     def _load_basin_data(self, basin: str) -> pd.DataFrame:
         """
@@ -56,18 +35,35 @@ class DailyCamelsDataset(CamelsUS):
         # 1. Forcing data
         forcing = self.cfg.forcings  # e.g., 'nldas', 'daymet'
         df_forcing, area = load_camels_us_forcings(
-            self.cfg.data_dir, basin, forcing
+            self.cfg.data_dir,
+            basin,
+            forcing,
+            self.indexed_file(
+                self.cfg.data_dir / "basin_mean_forcing" / forcing,
+                "**/*_forcing_leap.txt",
+                basin,
+                "_",
+            ),
         )
 
+        self.basin_info[basin]["basin_area_km2"] = area / 1e6
         df = df_forcing.copy()
 
         # 2. Discharge
-        df['QObs(mm/d)'] = load_camels_us_discharge(
-            self.cfg.data_dir, basin, area
+        df["QObs(mm/d)"] = load_camels_us_discharge(
+            self.cfg.data_dir,
+            basin,
+            area,
+            self.indexed_file(
+                self.cfg.data_dir / "usgs_streamflow",
+                "**/*_streamflow_qc.txt",
+                basin,
+                "_",
+            ),
         )
 
         # 3. Clean negative discharge
-        qobs_cols = [c for c in df.columns if 'qobs' in c.lower()]
+        qobs_cols = [c for c in df.columns if "qobs" in c.lower()]
         df[qobs_cols] = df[qobs_cols].where(df[qobs_cols] >= 0, np.nan)
 
         # 4. Validate required columns
@@ -83,11 +79,10 @@ class DailyCamelsDataset(CamelsUS):
 # Helper functions copied from NeuralHydrology
 # -----------------------------------------------------------------------------
 
+
 def load_camels_us_forcings(
-    data_dir: Path,
-    basin: str,
-    forcings: str
-) -> Tuple[pd.DataFrame, int]:
+    data_dir: Path, basin: str, forcings: str, file_path=None
+) -> tuple[pd.DataFrame, int]:
     """
     Load the daily CAMELS US forcing data for a basin.
 
@@ -107,33 +102,32 @@ def load_camels_us_forcings(
     area : int
         Catchment area (m2) from the header.
     """
-    forcing_path = Path(data_dir) / 'basin_mean_forcing' / forcings
+    forcing_path = Path(data_dir) / "basin_mean_forcing" / forcings
     if not forcing_path.is_dir():
         raise OSError(f"{forcing_path} does not exist")
 
-    files = list(forcing_path.glob(f'**/{basin}_*_forcing_leap.txt'))
-    if not files:
-        raise FileNotFoundError(f"No file for Basin {basin} at {files}")
-    file_path = files[0]
+    if file_path is None:
+        files = list(forcing_path.glob(f"**/{basin}_*_forcing_leap.txt"))
+        if len(files) != 1:
+            raise ValueError(f"Expected one file for {basin}, got {files}")
+        file_path = files[0]
 
-    with open(file_path, 'r') as fp:
+    with open(file_path, "r") as fp:
         fp.readline()
         fp.readline()
         area = int(fp.readline())
-        df = pd.read_csv(fp, sep='\s+')
+        df = pd.read_csv(fp, sep=r"\s+")
 
     df["date"] = pd.to_datetime(
         df.Year.map(str) + "/" + df.Mnth.map(str) + "/" + df.Day.map(str),
-        format="%Y/%m/%d"
+        format="%Y/%m/%d",
     )
     df = df.set_index("date")
-    return df, area
+    return check_index(df, file_path), area
 
 
 def load_camels_us_discharge(
-    data_dir: Path,
-    basin: str,
-    area: int
+    data_dir: Path, basin: str, area: int, file_path=None
 ) -> pd.Series:
     """
     Load the daily CAMELS US discharge data and normalize to mm/day.
@@ -153,23 +147,26 @@ def load_camels_us_discharge(
         Time-indexed discharge in mm/day.
     """
 
-    discharge_path = Path(data_dir) / 'usgs_streamflow'
+    discharge_path = Path(data_dir) / "usgs_streamflow"
     if not discharge_path.is_dir():
         raise OSError(f"{discharge_path} does not exist")
 
-    files = list(discharge_path.glob(f'**/{basin}_streamflow_qc.txt'))
-    if not files:
-        raise FileNotFoundError(f"No file for Basin {basin} at {files}")
-    file_path = files[0]
+    if file_path is None:
+        files = list(discharge_path.glob(f"**/{basin}_streamflow_qc.txt"))
+        if len(files) != 1:
+            raise ValueError(f"Expected one file for {basin}, got {files}")
+        file_path = files[0]
 
-    col_names = ['basin', 'Year', 'Mnth', 'Day', 'QObs', 'flag']
-    df = pd.read_csv(file_path, sep='\s+', header=None, names=col_names)
+    col_names = ["basin", "Year", "Mnth", "Day", "QObs", "flag"]
+    df = pd.read_csv(file_path, sep=r"\s+", header=None, names=col_names)
     df["date"] = pd.to_datetime(
         df.Year.map(str) + "/" + df.Mnth.map(str) + "/" + df.Day.map(str),
-        format="%Y/%m/%d"
+        format="%Y/%m/%d",
     )
     df = df.set_index("date")
 
+    if area <= 0:
+        raise ValueError("Nonpositive forcing area")
     # convert cfs to mm/day
     df.QObs = 28316846.592 * df.QObs * 86400 / (area * 10**6)
-    return df.QObs
+    return check_index(df, file_path).QObs

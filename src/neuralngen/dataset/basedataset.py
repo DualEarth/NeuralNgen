@@ -1,210 +1,150 @@
-# src/neuralngen/dataset/basedataset.py
+"""Regular time grids with explicit forcing gaps and masked observations."""
 
-import torch
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
-import random
-from pathlib import Path
+import torch
 from torch.utils.data import Dataset
-from neuralngen.dataset.normalization import (
-    compute_scalers,
-    apply_scalers,
-    save_scalers,
-    load_scalers,
-)
+
+from .batches import chunk_bounds
+from .normalization import apply_scalers, compute_scalers, load_scalers, save_scalers
+
+
+def basin_ids(path):
+    ids = Path(path).read_text().splitlines()
+    ids = [s.strip() for s in ids]
+    if not ids or not all(ids) or len(set(ids)) != len(ids):
+        raise ValueError(f"Expected unique nonempty basin IDs in {path}")
+    return ids
+
+
+def check_index(df, source):
+    ix = df.index
+    if (
+        not isinstance(ix, pd.DatetimeIndex)
+        or ix.hasnans
+        or not ix.is_unique
+        or not ix.is_monotonic_increasing
+    ):
+        raise ValueError(f"{source}: expected ordered unique timestamps")
+    return df
+
 
 class BaseDataset(Dataset):
-    def __init__(self, cfg, period, run_dir=None, do_load_scalers=True):
-        """
-        Base class for datasets with dynamic and static inputs.
-
-        Parameters
-        ----------
-        cfg : Config
-            Configuration object.
-        period : str
-            One of {"train", "validation", "test"}
-        run_dir : str or Path, optional
-            Directory for saving/loading scalers.
-        do_load_scalers : bool
-            Whether to compute/load and apply scalers.
-        """
-        self.cfg = cfg
-        self.period = period
-        self.all_basins_with_samples = []
-
-        # -----------------------------------------
-        # Load list of basin IDs for this period
-        # -----------------------------------------
-        basin_file = getattr(cfg, f"{period}_basin_file")
-        with open(basin_file, 'r') as f:
-            self.basins = [line.strip() for line in f.readlines()]
-
-        # -----------------------------------------
-        # Load static attributes for all basins
-        # -----------------------------------------
-        static_attr_df = self._load_static_attributes()
-        self.static_attributes = {}
+    def __init__(self, cfg, period, run_dir=None, do_load_scalers=True, keep_raw=False):
+        self.cfg, self.period = cfg, period
+        self.basins = basin_ids(cfg[f"{period}_basin_file"])
         self.basin_info = {}
-
-        # Collect static dataframes for scaling
-        static_dfs = []
-        for basin in self.basins:
-            attr_names = cfg.static_attributes
-            for attr in attr_names:
-                if attr not in static_attr_df.columns:
-                    raise ValueError(f"Static attribute {attr} missing from attribute file.")
-            static_dfs.append(static_attr_df.loc[basin, attr_names].to_frame().T)
-
-        # Compute or load static scalers
-        static_scaler_file = None
-        if do_load_scalers:
-            if run_dir is None:
-                raise ValueError("Cannot compute/load scalers without run_dir.")
-            scalers_dir = Path(run_dir) / "scalers"
-            scalers_dir.mkdir(parents=True, exist_ok=True)
-            static_scaler_file = scalers_dir / "static.json"
-            if period == "train":
-                self.static_scalers = compute_scalers(static_dfs, cfg.static_attributes)
-                save_scalers(self.static_scalers, static_scaler_file)
-                print("[INFO] Computed and saved static scalers for training data.")
-            else:
-                self.static_scalers = load_scalers(static_scaler_file)
-                print(f"[INFO] Loaded static scalers from disk for period: {period}")
-        else:
-            self.static_scalers = None
-
-        # Apply static scaling and store
-        for basin in self.basins:
-            attr_names = cfg.static_attributes
-            raw_vals = static_attr_df.loc[basin, attr_names]
-            if self.static_scalers is not None:
-                df_tmp = raw_vals.to_frame().T
-                scaled_df = apply_scalers(df_tmp, self.static_scalers)
-                numeric_values = scaled_df.values.astype(np.float32).reshape(-1)
-            else:
-                numeric_values = raw_vals.values.astype(np.float32)
-            self.static_attributes[basin] = numeric_values
-
-            # Basin info
-            lat = static_attr_df.loc[basin, 'gauge_lat'] if 'gauge_lat' in static_attr_df.columns else np.nan
-            lon = static_attr_df.loc[basin, 'gauge_lon'] if 'gauge_lon' in static_attr_df.columns else np.nan
-            area_km2 = static_attr_df.loc[basin, 'area_gages2'] if 'area_gages2' in static_attr_df.columns else np.nan
-            self.basin_info[basin] = {
-                "gauge_id": basin,
-                "gauge_lat": float(lat),
-                "gauge_lon": float(lon),
-                "basin_area_km2": float(area_km2),
+        self.files = {}
+        attrs = self._load_static_attributes().loc[self.basins]
+        static = attrs[cfg.static_attributes].astype(float)
+        if not np.isfinite(static.to_numpy()).all():
+            raise ValueError("Nonfinite static features")
+        step = "h" if cfg.dataset == "hourly_camels_us" else "D"
+        start = cfg[f"{period}_start_date"]
+        stop = cfg[f"{period}_end_date"] + pd.Timedelta(days=1)
+        self.dates = pd.date_range(start, stop, freq=step, inclusive="left")
+        self.dynamic_inputs, self.targets, self.segments = {}, {}, {}
+        if keep_raw:
+            self.targets_raw = {}
+        for b in self.basins:
+            row = attrs.loc[b]
+            self.basin_info[b] = {
+                "gauge_id": b,
+                "gauge_lat": float(row.gauge_lat),
+                "gauge_lon": float(row.gauge_lon),
+                "basin_area_km2": float(row.area_gages2),
             }
+            df = check_index(self._load_basin_data(b), b)
+            if df.index.tz is not None or not df.index.equals(df.index.floor(step)):
+                raise ValueError(
+                    f"{b}: timestamps must be on the configured naive time grid"
+                )
+            df = df.reindex(self.dates).replace([np.inf, -np.inf], np.nan)
+            x = df[cfg.dynamic_inputs].astype(float)
+            y = df[cfg.target_variables].astype(float)
+            valid = x.notna().all(axis=1).to_numpy()
+            y.loc[~valid, :] = np.nan
+            edges = np.flatnonzero(np.diff(np.r_[False, valid, False]))
+            self.segments[b] = [(int(i), int(j)) for i, j in edges.reshape(-1, 2)]
+            self.dynamic_inputs[b], self.targets[b] = x, y
+            if keep_raw:
+                self.targets_raw[b] = y
 
-        # ------------------------------------------------------
-        # Load dynamic inputs and targets for each basin
-        # ------------------------------------------------------
-        dyn_dfs = []
-        target_dfs = []
-        self.dynamic_inputs = {}
-        self.targets = {}
-        self.targets_raw = {}
-
-        for basin in self.basins:
-            df = self._load_basin_data(basin)
-            start_date = pd.to_datetime(getattr(cfg, f"{period}_start_date"))
-            end_date = pd.to_datetime(getattr(cfg, f"{period}_end_date"))
-            df = df.loc[start_date:end_date]
-            df = df.dropna(subset=cfg.dynamic_inputs + cfg.target_variables)
-
-            dyn_dfs.append(df[cfg.dynamic_inputs])
-            target_dfs.append(df[cfg.target_variables])
-            self.dynamic_inputs[basin] = df[cfg.dynamic_inputs]
-            self.targets[basin] = df[cfg.target_variables]
-            self.targets_raw[basin] = df[cfg.target_variables].copy()
-
-        # ------------------------------------------------------
-        # Compute or load dynamic & target scalers, then apply
-        # ------------------------------------------------------
-        if do_load_scalers:
-            # assume scalers_dir exists
-            dyn_scaler_file = Path(run_dir) / "scalers" / "dynamic_inputs.json"
-            target_scaler_file = Path(run_dir) / "scalers" / "targets.json"
+        def scale(name, frames, columns):
+            if not do_load_scalers:
+                return {}
+            if run_dir is None:
+                raise ValueError("Scaling requires run_dir")
+            path = Path(run_dir) / "scalers" / f"{name}.json"
             if period == "train":
-                self.dyn_scalers = compute_scalers(dyn_dfs, cfg.dynamic_inputs)
-                self.target_scalers = compute_scalers(target_dfs, cfg.target_variables)
-                save_scalers(self.dyn_scalers, dyn_scaler_file)
-                save_scalers(self.target_scalers, target_scaler_file)
-                print("[INFO] Computed and saved dynamic & target scalers for training data.")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                stats = compute_scalers(frames, columns)
+                save_scalers(stats, path)
             else:
-                self.dyn_scalers = load_scalers(dyn_scaler_file)
-                self.target_scalers = load_scalers(target_scaler_file)
-                print(f"[INFO] Loaded dynamic & target scalers for period: {period}")
+                stats = load_scalers(path)
+                if list(stats) != list(columns):
+                    raise ValueError(f"Feature order mismatch in {path}")
+            return stats
 
-            for basin in self.basins:
-                # dynamic
-                dyn_df = pd.DataFrame(self.dynamic_inputs[basin], columns=cfg.dynamic_inputs)
-                dyn_scaled = apply_scalers(dyn_df, self.dyn_scalers)
-                self.dynamic_inputs[basin] = dyn_scaled.values.astype(np.float32)
-                # target
-                tgt_df = pd.DataFrame(self.targets[basin], columns=cfg.target_variables)
-                tgt_scaled = apply_scalers(tgt_df, self.target_scalers)
-                self.targets[basin] = tgt_scaled.values.astype(np.float32)
-        else:
-            for basin in self.basins:
-                self.dynamic_inputs[basin] = self.dynamic_inputs[basin].values.astype(np.float32)
-                self.targets[basin] = self.targets[basin].values.astype(np.float32)
-
-        # ------------------------------------------------------
-        # Build sliding windows from all basins
-        # ------------------------------------------------------
+        self.static_scalers = scale("static", [static], cfg.static_attributes)
+        self.dyn_scalers = scale(
+            "dynamic_inputs", self.dynamic_inputs.values(), cfg.dynamic_inputs
+        )
+        self.target_scalers = scale(
+            "targets", self.targets.values(), cfg.target_variables
+        )
+        static = apply_scalers(static, self.static_scalers)
+        self.static_attributes = {}
+        for b in self.basins:
+            self.static_attributes[b] = static.loc[b].to_numpy(dtype=np.float32)
+            for frames, stats in [
+                (self.dynamic_inputs, self.dyn_scalers),
+                (self.targets, self.target_scalers),
+            ]:
+                frames[b] = apply_scalers(frames[b], stats).to_numpy(dtype=np.float32)
+        self.window_size = cfg.sequence_length + cfg.batch_timesteps
         self.samples = []
-        self.samples_by_basin = {basin: [] for basin in self.basins}
-        self.window_size = cfg.batch_timesteps + cfg.sequence_length
-
+        self._ends = []
         for basin in self.basins:
-            arr = self.dynamic_inputs[basin]
-            if arr.shape[0] < self.window_size:
-                continue
-            n_windows = arr.shape[0] - self.window_size + 1
-            for start_idx in range(n_windows):
-                self.samples.append((basin, start_idx))
-                self.samples_by_basin[basin].append(start_idx)
-
-        for basin, starts in self.samples_by_basin.items():
-            if starts:
-                self.all_basins_with_samples.append(basin)
-
-        if len(self.all_basins_with_samples) == 0:
-            print("[WARNING] No basins contain enough data for any samples!")
-        print(f"Built dataset. Number of samples: {len(self.samples)}")
+            for start, stop in self.segments[basin]:
+                for i, end in chunk_bounds(
+                    start,
+                    stop,
+                    cfg.sequence_length,
+                    cfg.batch_timesteps,
+                    cfg.batch_timesteps,
+                ):
+                    self.samples.append((basin, i - cfg.sequence_length))
+                    self._ends.append(end)
 
     def __len__(self):
         return len(self.samples)
 
+    @property
+    def total_windows(self):
+        return len(self)
+
     def __getitem__(self, idx):
-        basin, start_idx = self.samples[idx]
-        return self._load_window(basin, start_idx)
+        return self._load_window(*self.samples[idx], self._ends[idx])
 
-    def sample_window_for_basin(self, basin):
-        start_idx = random.choice(self.samples_by_basin[basin])
-        return self._load_window(basin, start_idx)
-
-    def _load_window(self, basin, start_idx):
-        end_idx = start_idx + self.window_size
-        x_d_window = self.dynamic_inputs[basin][start_idx:end_idx, :]
-        y_window = self.targets[basin][start_idx:end_idx, :]
-        x_s = self.static_attributes[basin]
-        x_info = self.basin_info[basin]
+    def _load_window(self, basin, start_idx, end_idx=None):
+        if end_idx is None:
+            stop = next(z for a, z in self.segments[basin] if a <= start_idx < z)
+            end_idx = min(stop, start_idx + self.window_size)
+        sl = slice(start_idx, end_idx)
         return {
-            "x_d": torch.tensor(x_d_window, dtype=torch.float32),
-            "x_s": torch.tensor(x_s, dtype=torch.float32),
-            "y": torch.tensor(y_window, dtype=torch.float32),
-            "x_info": x_info,
+            "x_d": torch.from_numpy(self.dynamic_inputs[basin][sl]),
+            "x_s": torch.from_numpy(self.static_attributes[basin]),
+            "y": torch.from_numpy(self.targets[basin][sl]),
+            "x_info": dict(
+                self.basin_info[basin], dates=self.dates[sl], start=start_idx
+            ),
         }
 
     def _load_static_attributes(self):
-        raise NotImplementedError()
+        raise NotImplementedError
 
     def _load_basin_data(self, basin):
-        raise NotImplementedError()
-
-    @property
-    def total_windows(self):
-        return sum(len(w) for w in self.samples_by_basin.values())
+        raise NotImplementedError

@@ -1,9 +1,9 @@
 # src/neuralngen/models/ngenlstm.py
 
-from typing import Dict, Optional, Tuple
+from __future__ import annotations
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 
 class NgenLSTM(nn.Module):
@@ -29,6 +29,17 @@ class NgenLSTM(nn.Module):
         Optional initial forget gate bias.
     """
 
+    @classmethod
+    def from_config(cls, cfg):
+        return cls(
+            len(cfg.dynamic_inputs),
+            len(cfg.static_attributes),
+            cfg.hidden_size,
+            len(cfg.target_variables),
+            dropout=getattr(cfg, "dropout", 0.0),
+            initial_forget_bias=getattr(cfg, "initial_forget_bias", None),
+        )
+
     def __init__(
         self,
         dynamic_input_size: int,
@@ -36,7 +47,7 @@ class NgenLSTM(nn.Module):
         hidden_size: int = 64,
         output_size: int = 1,
         dropout: float = 0.0,
-        initial_forget_bias: Optional[float] = None,
+        initial_forget_bias: float | None = None,
     ):
         super().__init__()
 
@@ -58,20 +69,22 @@ class NgenLSTM(nn.Module):
 
         self._initialize(forget_bias=initial_forget_bias)
 
+    @torch.no_grad()
     def _initialize(self, forget_bias=None):
         # Optional forget gate bias initialization
         if forget_bias is not None:
             # PyTorch stores biases as (b_ih | b_hh), so slice the forget gate bias
             # https://pytorch.org/docs/stable/generated/torch.nn.LSTM.html
             hidden_size = self.lstm.hidden_size
-            self.lstm.bias_hh_l0.data[hidden_size:2 * hidden_size].fill_(forget_bias)
+            self.lstm.bias_ih_l0[hidden_size : 2 * hidden_size].zero_()
+            self.lstm.bias_hh_l0[hidden_size : 2 * hidden_size].fill_(forget_bias)
 
     def forward(
         self,
         dynamic_inputs: torch.Tensor,
-        static_inputs: Optional[torch.Tensor] = None,
-        hidden_state: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
-    ) -> Dict[str, torch.Tensor]:
+        static_inputs: torch.Tensor | None = None,
+        state=None,
+    ) -> dict[str, torch.Tensor]:
         """
         Forward pass with optional persistent hidden state.
 
@@ -85,29 +98,26 @@ class NgenLSTM(nn.Module):
             ``(h_0, c_0)`` each of shape ``[1, batch, hidden_size]``.
             If *None* the LSTM starts from zero state (standard behaviour).
 
+        state : optional (hidden, cell) tuple, each [1, batch, hidden_size]
+
         Returns
         -------
         Dict[str, torch.Tensor]
             - y_hat : predictions, shape [batch, seq_len, output_size]
             - lstm_output : hidden states, shape [batch, seq_len, hidden_size]
-            - h_n : last hidden state, shape [batch, hidden_size]
-            - c_n : last cell state, shape [batch, hidden_size]
-            - hidden_state : ``(h_n, c_n)`` ready to be fed back in
+            - h_n : last hidden state, shape [batch, 1, hidden_size]
+            - c_n : last cell state, shape [batch, 1, hidden_size]
         """
 
         if static_inputs is not None:
             # expand static inputs across time steps
-            B, T, _ = dynamic_inputs.shape
-            static_expanded = static_inputs.unsqueeze(1).repeat(1, T, 1)
+            _B, T, _ = dynamic_inputs.shape
+            static_expanded = static_inputs.unsqueeze(1).expand(-1, T, -1)
             lstm_input = torch.cat([dynamic_inputs, static_expanded], dim=-1)
         else:
             lstm_input = dynamic_inputs
 
-        # LSTM forward (with or without carried hidden state)
-        if hidden_state is not None:
-            lstm_out, (h_n, c_n) = self.lstm(lstm_input, hidden_state)
-        else:
-            lstm_out, (h_n, c_n) = self.lstm(lstm_input)
+        lstm_out, (h_n, c_n) = self.lstm(lstm_input, state)
 
         lstm_out = self.dropout(lstm_out)
 
@@ -118,5 +128,4 @@ class NgenLSTM(nn.Module):
             "lstm_output": lstm_out,
             "h_n": h_n.transpose(0, 1),  # [batch, 1, hidden_size]
             "c_n": c_n.transpose(0, 1),
-            "hidden_state": (h_n, c_n),  # ready to pass back in
         }

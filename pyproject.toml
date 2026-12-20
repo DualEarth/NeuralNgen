@@ -13,6 +13,8 @@ authors = [
 license = {text = "MIT"}
 readme = "README.md"
 requires-python = ">=3.8"
+dependencies = ["torch>=2.1", "numpy>=1.23", "pandas>=1.5", "ruamel.yaml>=0.17", "tqdm"]
+
 keywords = ["hydrology", "machine learning", "deep learning", "physics-informed learning", "nextgen"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -21,6 +23,14 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering :: Hydrology",
 ]
+
+[project.optional-dependencies]
+plot = ["matplotlib"]
+analysis = ["matplotlib","neuralhydrology","xarray","scikit-learn","jupyter"]
+test = ["pytest","ruff"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
 
 [project.urls]
 Homepage = "https://github.com/NWC-CUAHSI-Summer-Institute/neuralngen"

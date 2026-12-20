@@ -3,6 +3,4 @@ from neuralngen.training.persistent_trainer import PersistentTrainer, BasinChron
 
 __all__ = [
     "BaseTrainer",
-    "PersistentTrainer",
-    "BasinChronoInterleaveSampler",
 ]
