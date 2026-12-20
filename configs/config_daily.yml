@@ -1,0 +1,51 @@
+experiment_name: daily_persistent_test_residual
+seed: 101
+# --- Experiment cofigurations --------------------------------------------------------------------
+train_basin_file: /data/CAMELS_US/basin_lists/list_50_OWP.txt
+  #list_507_copy_OWP.txt
+validation_basin_file: /data/CAMELS_US/basin_lists/list_50_OWP.txt
+  #list_507_copy_OWP.txt
+test_basin_file: /data/CAMELS_US/basin_lists/list_50_OWP.txt
+train_start_date: "1/10/1985"
+train_end_date: "30/9/2005"
+validation_start_date: "05/05/2012"
+validation_end_date: "09/09/2014"
+test_start_date: "01/10/2005"
+test_end_date: "30/09/2011"
+clip_gradient_norm: 1
+sequence_length: 365
+device: cuda:0
+epochs: 3
+hidden_size: 256
+learning_rate: 0.0001
+batch_sites: 50
+epoch_coverage_factor: 1
+batch_timesteps: 320
+variogram_weight: 0
+fdc_weight: 0
+residual_weight: 1
+residual_loss: "nse"
+output_dir: ./runs
+dataset: daily_camels_us
+data_dir: /data/CAMELS_US/
+forcings: nldas # aorc_hourly
+dynamic_inputs:
+-  PRCP(mm/day) # APCP_surface
+-  SRAD(W/m2) # TMP_2maboveground
+static_attributes:
+- ari_ix_mean
+- slp_dg_mean
+- centroid_lat
+  #- ims_pc_mean
+- ele_mt_mean
+  #- snd_pct
+  #- cly_pct
+- snw_pc_max
+  #- lka_pc_sse
+- area_sqkm
+target_variables:
+  -  QObs(mm/d) # QObs(mm/h)
+persistent_state: true
+
+batch_mode: spatial
+validation_batch_mode: spatial

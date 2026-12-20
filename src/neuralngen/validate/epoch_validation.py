@@ -1,145 +1,126 @@
-# src/neuralngen/validate/epoch_validation.py
+"""One score per basin and target, with a unique prediction per timestamp."""
 
 import numpy as np
-import torch
 import pandas as pd
-from collections import defaultdict
-from neuralngen.dataset.hourlycamelsus import HourlyCamelsDataset
-from neuralngen.dataset.dailycamelsus import DailyCamelsDataset
+import torch
+
+from neuralngen.dataset import dataset_class
+from neuralngen.dataset.batches import batches, predict_batch
+from neuralngen.dataset.normalization import runoff_mmday_to_cms, runoff_mmhr_to_cms
 from neuralngen.utils.performance_measures import nse
-from neuralngen.dataset.normalization import runoff_mmhr_to_cfs, inverse_scale
 
-def validate_epoch(model, cfg, device="cpu", run_dir=None):
+
+@torch.no_grad()
+def evaluate(model, dataset, device="cpu", mode=None, persistent=None):
+    cfg = dataset.cfg
+    mode = mode or getattr(
+        cfg, "validation_batch_mode", getattr(cfg, "batch_mode", "spatial")
+    )
+    if persistent is None:
+        persistent = getattr(cfg, "persistent_state", False)
+    states = {} if persistent else None
     model.eval()
+    frames = []
+    for batch in batches(dataset, mode, persistent=persistent):
+        pred, obs = predict_batch(model, batch, device, states)
+        pred, obs = pred.cpu().numpy(), obs.cpu().numpy()
+        for i, meta in enumerate(batch["x_info"]):
+            dates = meta["dates"][batch["warmup"] :]
+            for j, target in enumerate(cfg.target_variables):
+                stats = dataset.target_scalers.get(target, {"mean": 0, "std": 1})
+                scale = stats["std"] or 1.0
+                y = obs[i, :, j].astype(float) * scale + stats["mean"]
+                p = pred[i, :, j].astype(float) * scale + stats["mean"]
+                frame = pd.DataFrame(
+                    {
+                        "basin": meta["gauge_id"],
+                        "date": dates,
+                        "target": target,
+                        "observed": y,
+                        "predicted": p,
+                    }
+                )
+                if target in ("QObs(mm/d)", "QObs(mm/h)"):
+                    convert = (
+                        runoff_mmday_to_cms
+                        if target == "QObs(mm/d)"
+                        else runoff_mmhr_to_cms
+                    )
+                    for name in ("observed", "predicted"):
+                        frame[name + "_cfs"] = (
+                            convert(frame[name], meta["basin_area_km2"])
+                            / 0.028316846592
+                        )
+                frames.append(frame)
+    keys = ["basin", "target", "date"]
+    predictions = (
+        pd.concat(frames, ignore_index=True).sort_values(keys, ignore_index=True)
+        if frames
+        else pd.DataFrame(columns=keys + ["observed", "predicted"])
+    )
+    if predictions.duplicated(keys).any():
+        raise RuntimeError("Overlapping evaluation predictions")
+    grouped = predictions.groupby(["basin", "target"]).indices
+    rows = []
+    for b in dataset.basins:
+        for t in cfg.target_variables:
+            part = predictions.iloc[grouped.get((b, t), [])]
+            valid = part.dropna(subset=["observed"])
+            score = nse(valid.observed, valid.predicted)
+            reason = "ok"
+            if part.empty:
+                reason = "insufficient contiguous forcing history"
+            elif not np.isfinite(part.predicted.to_numpy(dtype=float)).all():
+                reason = "nonfinite prediction"
+                score = np.nan
+            elif valid.empty:
+                reason = "missing observations"
+            elif not np.isfinite(score):
+                reason = "constant observations or undefined NSE"
+            rows.append(
+                {
+                    "basin": b,
+                    "target": t,
+                    "nse": score,
+                    "status": reason,
+                    "n_predictions": len(part),
+                    "n_obs": len(valid),
+                    "n_valid_pairs": int(
+                        np.isfinite(valid.predicted.to_numpy(dtype=float)).sum()
+                    ),
+                    "first_date": valid.date.min(),
+                    "last_date": valid.date.max(),
+                }
+            )
+    return pd.DataFrame(rows), predictions
 
-    # Load validation dataset with scaling
-    if cfg.dataset == "hourly_camels_us":
-        dataset = HourlyCamelsDataset(
-            cfg,
-            is_train=False,
-            period="validation",
-            run_dir=run_dir,
-            do_load_scalers=True
+
+def report(metrics):
+    for t, group in metrics.groupby("target"):
+        good = group[group.status == "ok"]
+        print(
+            f"{t} | scored {len(good)}/{len(group)} basins | mean NSE {good.nse.mean():.5f} | median {good.nse.median():.5f}"
         )
-    elif cfg.dataset == "daily_camels_us":
-        dataset = DailyCamelsDataset(
-            cfg,
-            is_train=False,
-            period="validation",
-            run_dir=run_dir,
-            do_load_scalers=True
-        )
+        for r in group[group.status != "ok"].itertuples():
+            print(f"{r.basin} | {r.status}")
 
-    # Index samples by basin
-    basin_to_indices = defaultdict(list)
-    for i, (basin_id, start_idx) in enumerate(dataset.samples):
-        basin_to_indices[basin_id].append(i)
 
-    nse_per_basin = {}
-    seq_len = cfg.sequence_length
-
-    for basin in dataset.basins:
-        indices = basin_to_indices[basin]
-        if not indices:
-            continue
-
-        # Gather batches
-        y_true_batches = []
-        y_pred_batches = []
-        batch_size_val = 128
-        for i in range(0, len(indices), batch_size_val):
-            batch_idxs = indices[i:i+batch_size_val]
-            x_d = torch.stack([dataset[idx]["x_d"] for idx in batch_idxs]).to(device)
-            x_s = torch.stack([dataset[idx]["x_s"] for idx in batch_idxs]).to(device)
-            y   = torch.stack([dataset[idx]["y"]   for idx in batch_idxs]).to(device)
-
-            with torch.no_grad():
-                out = model(x_d, x_s)
-                y_hat = out["y_hat"]
-
-            # remove warm-up
-            y_hat = y_hat[:, seq_len:, :].cpu().numpy()
-            y_true = y[:, seq_len:, :].cpu().numpy()
-
-            y_pred_batches.append(y_hat)
-            y_true_batches.append(y_true)
-
-        # Concatenate all
-        y_true_all = np.concatenate(y_true_batches, axis=0)
-        y_pred_all = np.concatenate(y_pred_batches, axis=0)
-
-        # Flatten per-variable
-        var_names = dataset.cfg.target_variables
-        n_vars = len(var_names)
-        y_true_flat = y_true_all.reshape(-1, n_vars)
-        y_pred_flat = y_pred_all.reshape(-1, n_vars)
-
-        # Inverse-scale to mm/hr
-        df_true = pd.DataFrame(y_true_flat, columns=var_names)
-        df_pred = pd.DataFrame(y_pred_flat, columns=var_names)
-        y_true_phys_df = inverse_scale(df_true, dataset.target_scalers)
-        y_pred_phys_df = inverse_scale(df_pred, dataset.target_scalers)
-
-        if n_vars == 1:
-            y_true_phys = y_true_phys_df[var_names[0]].values
-            y_pred_phys = y_pred_phys_df[var_names[0]].values
-        else:
-            y_true_phys = y_true_phys_df.values
-            y_pred_phys = y_pred_phys_df.values
-
-        # Convert to cfs
-        area = dataset.basin_info[basin]["basin_area_km2"]
-        y_true_cfs = runoff_mmhr_to_cfs(y_true_phys, area)
-        y_pred_cfs = runoff_mmhr_to_cfs(y_pred_phys, area)
-
-        # Summary stats
-        true_mean_mm = np.mean(y_true_phys)
-        true_std_mm  = np.std(y_true_phys)
-        true_min_mm  = np.min(y_true_phys)
-        true_max_mm  = np.max(y_true_phys)
-
-        pred_mean_mm = np.mean(y_pred_phys)
-        pred_std_mm  = np.std(y_pred_phys)
-        pred_min_mm  = np.min(y_pred_phys)
-        pred_max_mm  = np.max(y_pred_phys)
-
-        true_mean_cf = np.mean(y_true_cfs)
-        true_std_cf  = np.std(y_true_cfs)
-        true_min_cf  = np.min(y_true_cfs)
-        true_max_cf  = np.max(y_true_cfs)
-
-        pred_mean_cf = np.mean(y_pred_cfs)
-        pred_std_cf  = np.std(y_pred_cfs)
-        pred_min_cf  = np.min(y_pred_cfs)
-        pred_max_cf  = np.max(y_pred_cfs)
-
-        # Compute NSE
-        nse_val = nse(y_true_cfs, y_pred_cfs)
-        nse_per_basin[basin] = nse_val
-
-        # Detailed print
-        print(f"\nBasin {basin} statistics:")
-        print(f"  NSE (cfs):      {nse_val:.4f}")
-        print(f"  True mean:      {true_mean_mm:.6f} mm/hr ± {true_std_mm:.6f}")
-        print(f"  True min/max:   [{true_min_mm:.6f}, {true_max_mm:.6f}] mm/hr")
-        print(f"  Pred mean:      {pred_mean_mm:.6f} mm/hr ± {pred_std_mm:.6f}")
-        print(f"  Pred min/max:   [{pred_min_mm:.6f}, {pred_max_mm:.6f}] mm/hr")
-        print(f"  True mean:      {true_mean_cf:.3f} cfs ± {true_std_cf:.3f}")
-        print(f"  True min/max:   [{true_min_cf:.3f}, {true_max_cf:.3f}] cfs")
-        print(f"  Pred mean:      {pred_mean_cf:.3f} cfs ± {pred_std_cf:.3f}")
-        print(f"  Pred min/max:   [{pred_min_cf:.3f}, {pred_max_cf:.3f}] cfs")
-        print(f"  N samples:      {y_true_phys.size}")
-
-    # Aggregate
-    vals = np.array(list(nse_per_basin.values()))
-    vals = vals[~np.isnan(vals)]
-    if vals.size > 0:
-        print("\n======= Validation NSE Statistics =======")
-        print(f"Mean NSE:   {vals.mean():.4f}")
-        print(f"Median NSE: {np.median(vals):.4f}")
-        print(f"Min NSE:    {vals.min():.4f}")
-        print(f"Max NSE:    {vals.max():.4f}")
-    else:
-        print("No valid NSE values computed.")
-
-    return nse_per_basin
+def validate_epoch(
+    model,
+    cfg,
+    device="cpu",
+    run_dir=None,
+    dataset=None,
+    mode=None,
+    period="validation",
+    metrics_path=None,
+):
+    if dataset is None:
+        dataset = dataset_class(cfg)(cfg, period=period, run_dir=run_dir)
+    metrics, _ = evaluate(model, dataset, device, mode)
+    report(metrics)
+    if metrics_path is not None:
+        metrics.to_csv(metrics_path, index=False)
+    if len(cfg.target_variables) == 1:
+        return dict(zip(metrics.basin, metrics.nse))
+    return metrics.set_index(["basin", "target"]).nse.to_dict()
