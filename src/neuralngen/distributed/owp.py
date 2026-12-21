@@ -129,7 +129,7 @@ class OWPLSTM(nn.Module):
             static_input_size=len(STATIC_ATTRIBUTES),
             hidden_size=self.hidden_size,
             initial_forget_bias=3.0,
-            dropout=0.4,
+            dropout=0.1,
         ).float()  # The exported OWP network always uses fp32 parameters.
 
     def digest(self) -> bytes:
@@ -169,8 +169,8 @@ class OWPLSTM(nn.Module):
     ) -> tuple[Tensor, tuple[Tensor, Tensor]]:
         """Return the linear head in mm/h before the deployment clamp.
 
-        A training loss can penalize negative values here. Physical channel
-        inflow must instead use the nonnegative output of forward().
+        Use this for diagnostics. Both training and deployment route the
+        nonnegative output of forward().
         """
         if forcing.ndim != 3 or forcing.shape[-1] != 2 or forcing.numel() == 0:
             raise ValueError("Expected forcing [catchment, hour, 2]")

@@ -19,8 +19,10 @@ from neuralngen.distributed.fabric import load_network
 from neuralngen.distributed.routing import SaintVenant
 
 
-def verify(network, hours):
+def verify(network, hours, *, device="cpu"):
     solver = SaintVenant(network)
+    if device == "cuda":
+        solver.prepare_cuda(device)
     area = torch.tensor(network.area_km2, dtype=torch.double)[:, None]
     t = torch.arange(hours, dtype=torch.double)[None, :]
     site = torch.arange(len(network))[:, None]
@@ -44,6 +46,7 @@ def verify(network, hours):
         raise RuntimeError("Nonfinite channel sensitivity")
 
     summary = {
+        "device": device,
         "terminal_reaches": [network.reach_ids[i] for i in terminal],
         "reaches": len(network),
         "cells": solver.dx.numel(),
@@ -95,10 +98,11 @@ if __name__ == "__main__":
     parser.add_argument("outlet")
     parser.add_argument("output", type=Path)
     parser.add_argument("--hours", type=int, default=168)
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     args = parser.parse_args()
     torch.set_num_threads(1)
     net = load_network(args.fabric, outlet=args.outlet)
-    report = verify(net, args.hours)
+    report = verify(net, args.hours, device=args.device)
     with args.output.open("x") as stream:
         json.dump(report, stream, indent=2)
         stream.write("\n")

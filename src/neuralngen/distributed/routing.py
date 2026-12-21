@@ -53,6 +53,7 @@ class SaintVenant(nn.Module):
         if not math.isfinite(cell_length_m) or cell_length_m <= 0:
             raise ValueError("Cell length must be finite and positive")
         self._compiled_step = None
+        self._cuda_mesh = None
         self.n_reaches = len(network.downstream)
         if not self.n_reaches:
             raise ValueError("Empty network")
@@ -213,14 +214,13 @@ class SaintVenant(nn.Module):
         return volumes.sum(), by_reach
 
     @torch.no_grad()
-    def _check_balance(self, history, discharge, lateral, errors, seconds):
+    def _check_balance(self, storage, discharge, lateral, errors, seconds):
         """Check each reach and UTC interval before returning or advancing state.
 
         Independent signed reach-end volumes should account for each reach's
         storage change. An error on one tributary cannot cancel another.
         Allow 1 cm³ absolute roundoff plus 1e-10 of the transported volume.
         """
-        storage = torch.stack(history, dim=1)
         exported = discharge * seconds
         incoming = torch.zeros_like(exported).index_add_(
             0, self.receiver, exported.masked_fill(self.terminal[:, None], 0.0)
@@ -324,6 +324,54 @@ class SaintVenant(nn.Module):
             raise FloatingPointError("Nonfinite channel state")
         return rate
 
+    def prepare_cuda(self, device):
+        """Check a GPU solve and its runoff gradient against this reference."""
+        from ._cuda import CudaMesh, integrate
+
+        if self.dx.device.type != "cpu" or self.dx.dtype != torch.double:
+            raise TypeError("Prepare CUDA routing with float64 CPU geometry")
+        self._cuda_mesh = None
+        self._compiled_step = None
+        mesh = CudaMesh(self, device)
+        with torch.enable_grad():
+            x = self.dx.new_full((self.n_reaches, 2), 0.02, requires_grad=True)
+            h = torch.full_like(self.dx, 0.5)
+            u = torch.full_like(self.dx, 0.1)
+            seconds = 2.0
+            ref = self(x, ChannelState(h, u), seconds=seconds)
+            states, q, steps = integrate(mesh, x, h, u, seconds)
+            if steps != ref.steps:
+                raise RuntimeError("CUDA hydraulic preflight disagrees on time steps")
+
+            def probe(flow, depth, velocity):
+                loss = flow.sum() + depth.sum() + velocity.sum()
+                return flow, depth, velocity, torch.autograd.grad(loss, x)[0]
+
+            torch.testing.assert_close(
+                probe(q, *states[-1]),
+                probe(ref.discharge, *ref.state),
+                atol=1e-10,
+                rtol=1e-8,
+            )
+        self._cuda_mesh = mesh
+
+    def _audit_cuda(self, x, seconds, states, q, steps):
+        # Independent reference geometry and topology audit every reach-hour.
+        volumes = self.area(states[:, 0]) * self.dx
+        with torch.no_grad():
+            history = x.new_zeros((self.n_reaches, x.shape[1] + 1))
+            history.index_add_(0, self.reach, volumes.T)
+        errors = (
+            volumes.sum(1).diff()
+            + q[self.terminal].sum(0) * seconds
+            - x.sum(0) * seconds
+        )
+        if not torch.isfinite(errors).all() or not torch.isfinite(states[-1, 1]).all():
+            raise FloatingPointError("Nonfinite CUDA hydraulic result")
+        self._check_balance(history, q, x, errors, seconds)
+        # Carry only the terminal cell states across the window boundary.
+        return Routed(q, ChannelState(*states[-1].clone()), errors, steps)
+
     def prepare_training(self):
         """Optimize the same CPU step after checking its outputs and gradient.
 
@@ -331,6 +379,8 @@ class SaintVenant(nn.Module):
         mesh. Do not change PyTorch's global compiler, precision, or thread
         settings. Environments without a usable compiler keep the eager step.
         """
+        if self._cuda_mesh is not None:
+            return False
         if self._compiled_step is not None:
             return True
         if self.dx.device.type != "cpu" or not hasattr(torch, "compile"):
@@ -406,15 +456,7 @@ class SaintVenant(nn.Module):
             steps += 1
         return h, u, transport, steps
 
-    def forward(
-        self,
-        lateral_m3s: Tensor,
-        state: ChannelState | None = None,
-        *,
-        seconds: float = 3600.0,
-        recompute: bool = False,
-    ) -> Routed:
-        """Route piecewise-constant, nonnegative [reach,time] lateral discharge."""
+    def _inputs(self, lateral_m3s, state, seconds):
         if not math.isfinite(seconds) or seconds <= 0:
             raise ValueError("Invalid forcing interval")
         if self.dx.dtype != torch.double:
@@ -439,7 +481,20 @@ class SaintVenant(nn.Module):
                 raise ValueError("Invalid routing state")
         if (h < 0).any() or (u[self.outlet] < 0).any():
             raise ValueError("Invalid depth or terminal inflow")
-        h, u = h.to(self.dx), u.to(self.dx)
+        return x, h.to(self.dx), u.to(self.dx)
+
+    def forward(
+        self,
+        lateral_m3s: Tensor,
+        state: ChannelState | None = None,
+        *,
+        seconds: float = 3600.0,
+        recompute: bool = False,
+    ) -> Routed:
+        """Route piecewise-constant, nonnegative [reach,time] lateral discharge."""
+        if self._cuda_mesh is not None:
+            return route_cuda_group((self,), (lateral_m3s,), (state,), seconds)[0]
+        x, h, u = self._inputs(lateral_m3s, state, seconds)
         before, initial = self._volumes(h)
         history = [initial]
         result = []
@@ -483,5 +538,25 @@ class SaintVenant(nn.Module):
             or not torch.isfinite(outputs).all()
         ):
             raise FloatingPointError("Nonfinite hydraulic result")
-        self._check_balance(history, outputs, x, errors, seconds)
+        self._check_balance(torch.stack(history, dim=1), outputs, x, errors, seconds)
         return Routed(outputs, ChannelState(h, u), errors, total_steps)
+
+
+def route_cuda_group(channels, lateral, states, seconds=3600.0):
+    """Independently validate every mesh before dispatch and audit every result."""
+    from ._cuda import integrate_many
+
+    if len(channels) != len(lateral) or len(channels) != len(states):
+        raise ValueError("Each CUDA network needs lateral discharge and a state")
+    meshes = []
+    inputs = []
+    for channel, x, state in zip(channels, lateral, states):
+        mesh = channel._cuda_mesh
+        mesh.check_geometry(channel)
+        meshes.append(mesh)
+        inputs.append(channel._inputs(x, state, seconds))
+    results = integrate_many(tuple(meshes), inputs, seconds)
+    return [
+        channel._audit_cuda(x, seconds, *result)
+        for channel, (x, _, _), result in zip(channels, inputs, results)
+    ]

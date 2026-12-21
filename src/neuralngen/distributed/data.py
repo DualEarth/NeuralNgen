@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import warnings
 from dataclasses import dataclass, replace
 from numbers import Integral
@@ -13,59 +12,13 @@ import numpy as np
 import pandas as pd
 import torch
 
+from ._inputs import _continuous, _csv_fields, _hours
 from .attributes import check_divides, load_attributes
+from .camels import CamelsHourly
 from .fabric import Network, load_network
 from .owp import DYNAMIC_INPUTS, OWPLSTM, STATIC_ATTRIBUTES
 
 _DISCHARGES = {"discharge_m3s", "signed_discharge_m3s"}
-# Require an explicit calendar date. Pandas otherwise supplies today's date
-# for time-only values and normalizes malformed offsets such as +00:60.
-_ISO_TIME = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
-    r"(?:[ T](?:[01][0-9]|2[0-3])(?::[0-5][0-9](?::00(?:\.0+)?)?)?"
-    r"(?:Z| UTC|[+-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?)?)?"
-)
-
-
-def _hours(dates):
-    """Unzoned strings follow the NextGen UTC convention."""
-    if isinstance(dates, pd.DatetimeIndex):
-        times = dates.tz_convert(None) if dates.tz is not None else dates
-        positions = None
-    else:
-        # Parse each distinct label once across all sites. Explicit offsets
-        # and unzoned labels may coexist, including daylight saving changes.
-        positions, labels = pd.Index(dates).factorize()
-        if (positions < 0).any():
-            raise ValueError("Missing timestamp")
-        parsed = []
-        for label in labels:
-            if not isinstance(label, str) or not _ISO_TIME.fullmatch(label):
-                raise ValueError(
-                    f"Expected an ISO date and valid UTC hour, got {label!r}"
-                )
-            parsed.append(pd.Timestamp(label))
-        times = pd.DatetimeIndex(pd.to_datetime(parsed, utc=True)).tz_convert(None)
-    if times.hasnans or not times.equals(times.floor("h")):
-        raise ValueError("Every time must be a whole UTC hour")
-    return times if positions is None else times.take(positions)
-
-
-def _continuous(index):
-    if len(index) < 2 or not ((index[1:] - index[:-1]) == pd.Timedelta(hours=1)).all():
-        raise ValueError("Expected continuous hourly forcings")
-
-
-def _csv_fields(path, expected):
-    # pandas silently appends .1, .2, ... to repeated header names. Inspect
-    # the unmodified header before selecting the columns used for training.
-    header = pd.read_csv(
-        path, header=None, nrows=1, dtype=str, keep_default_na=False
-    ).iloc[0]
-    repeated = set(header[header.duplicated()]).intersection(expected)
-    if repeated:
-        raise ValueError(f"Duplicate CSV columns {sorted(repeated)} in {path}")
-    return set(header)
 
 
 def _records(path, key, variables):
@@ -174,6 +127,7 @@ class Study:
     train: slice
     validation: slice
     test: slice
+    camels_source: dict | None = None
 
     def __post_init__(self):
         # Python callers can construct or replace a Study without a manifest.
@@ -277,7 +231,10 @@ def _weather_moments(studies):
     for study in studies:
         x = study.domain.forcing[:, study.train]
         size = x.shape[0] * x.shape[1]
-        scale, centre = torch.std_mean(x, dim=(0, 1), unbiased=False)
+        # A broadcast CAMELS series has one set of moments, still weighted
+        # by the full number of site-hours when pooling independent basins.
+        values = x[:1] if x.stride(0) == 0 else x
+        scale, centre = torch.std_mean(values, dim=(0, 1), unbiased=False)
         if not count:
             mean, std = centre, scale
         else:
@@ -325,6 +282,7 @@ def _manifest(path):
         "attributes",
         "mapping",
         "forcings",
+        "camels_hourly",
         "observations",
         "train_start",
         "validation_start",
@@ -332,9 +290,15 @@ def _manifest(path):
     }
     if not isinstance(cfg, dict) or set(cfg) - allowed:
         raise ValueError(f"Expected a case mapping with keys from {sorted(allowed)}")
-    for field in ("fabric", "forcings"):
-        if not cfg.get(field):
-            raise ValueError(f"Missing {field} in case file")
+    if not cfg.get("fabric"):
+        raise ValueError("Missing fabric in case file")
+    if "camels_hourly" in cfg:
+        if not cfg.get("outlet") or {"forcings", "observations"}.intersection(cfg):
+            raise ValueError(
+                "camels_hourly needs an explicit outlet and supplies both forcings and observations"
+            )
+    elif not cfg.get("forcings"):
+        raise ValueError("Missing forcings in case file")
     return cfg, path.parent
 
 
@@ -363,6 +327,10 @@ def load_routing_domain(path):
     """
     cfg, root = _manifest(path)
     net = _network(cfg, root)
+    if "camels_hourly" in cfg:
+        source = CamelsHourly.from_case(cfg, root)
+        source.check_outlet(root / cfg["fabric"], cfg["outlet"], net)
+        return RoutingDomain(net, source.times)
     source = root / cfg["forcings"]
     first = net.divide_ids[0]
     if source.suffix.lower() == ".nc":
@@ -391,13 +359,22 @@ def load_routing_domain(path):
 
 def load_domain(path):
     """Inference requires no observations, split dates or training files."""
-    cfg, root = _manifest(path)
+    return _load_domain(*_manifest(path))[0]
+
+
+def _load_domain(cfg, root):
     net = _network(cfg, root)
     source = root / cfg.get("attributes", cfg["fabric"])
     if source.resolve() != (root / cfg["fabric"]).resolve():
         check_divides(source, net)
     attrs = load_attributes(source, net.divide_ids, cfg.get("mapping"))
-    index, forcing = _forcing(root / cfg["forcings"], net.divide_ids)
+    camels = None
+    if "camels_hourly" in cfg:
+        camels = CamelsHourly.from_case(cfg, root)
+        camels.check_outlet(root / cfg["fabric"], cfg["outlet"], net)
+        index, forcing = camels.times, camels.forcing(len(net))
+    else:
+        index, forcing = _forcing(root / cfg["forcings"], net.divide_ids)
     return Domain(
         net,
         index,
@@ -405,20 +382,34 @@ def load_domain(path):
         torch.tensor(
             attrs.loc[:, list(STATIC_ATTRIBUTES)].to_numpy(), dtype=torch.double
         ),
-    )
+    ), camels
 
 
 def load_study(path):
     cfg, root = _manifest(path)
-    required = ["observations", "train_start", "validation_start", "test_start"]
+    required = ["train_start", "validation_start", "test_start"]
+    if "camels_hourly" not in cfg:
+        required.append("observations")
     if not all(cfg.get(k) for k in required):
         raise ValueError(f"Training requires {required}")
-    domain = load_domain(path)
+    domain, camels = _load_domain(cfg, root)
     index = domain.times
-    t, v, s = index.get_indexer(_hours([cfg[k] for k in required[1:]])).tolist()
+    t, v, s = index.get_indexer(_hours([cfg[k] for k in required[:3]])).tolist()
     if not 0 < t < v < s < len(index):
         raise ValueError(
             "Supply distinct ordered UTC split starts after forcing warm-up"
+        )
+    if camels is not None:
+        gauges = _gauges(domain.network, {cfg["outlet"]}, cfg["outlet"])
+        observed, metadata = camels.observations()
+        return Study(
+            domain,
+            gauges,
+            observed,
+            slice(t, v),
+            slice(v, s),
+            slice(s, len(index)),
+            metadata,
         )
     source = root / cfg["observations"]
     # Negative gauge sentinel codes are common. Only treat a negative number

@@ -454,3 +454,33 @@ def test_reach_ledger_uses_signed_confluence_volume_and_custom_duration():
     out = solver(torch.zeros((3, 3)), ChannelState(h, torch.zeros_like(h)), seconds=60)
     assert (out.discharge[:2] < 0).any()
     assert out.residual.abs().max() < 1e-8
+
+
+def test_replay_memory_accounts_for_actual_steps_and_unobserved_networks():
+    from neuralngen.distributed._cuda import _serialize_replay
+
+    mesh = SimpleNamespace(total_memory=1_000_000, cells=100)
+    # Six steps need seven states, 84,000 bytes.
+    assert not _serialize_replay([mesh, mesh], [6, 0])
+    assert _serialize_replay([mesh, mesh], [6, 6])
+    with pytest.raises(RuntimeError, match="one hour needs"):
+        _serialize_replay([mesh], [100])
+
+
+def test_cold_start_gradient_with_adaptive_step_lengths():
+    # Equal step counts need not imply equal dt values. The adjoint freezes
+    # the accepted clock. Bound the discrepancy on this shallow outfall.
+    graph = line(slope=1e-5)
+    graph.width_m = [30.0]
+    graph.length_m = [250.0]
+    graph.manning_n = [0.04]
+    solver = SaintVenant(graph)
+    x = torch.tensor([[0.5]], dtype=torch.double, requires_grad=True)
+    result = solver(x)
+    (grad,) = torch.autograd.grad(result.discharge.sum(), x)
+    with torch.no_grad():
+        plus, minus = solver(x + 1e-5), solver(x - 1e-5)
+        fd = (plus.discharge - minus.discharge) / 2e-5
+    assert plus.steps == minus.steps == result.steps == 42
+    assert fd.item() == pytest.approx(0.195442, abs=1e-6)
+    torch.testing.assert_close(grad, fd, rtol=0.011, atol=0)

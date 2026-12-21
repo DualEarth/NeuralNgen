@@ -1,0 +1,18 @@
+# Optional NGIAB subset and forcing modules for the Carmel pilot.
+# Install in an overlay of the neuralhydrology environment with Python 3.10.
+dask[distributed]==2024.4.1
+exactextract==0.3.0
+geopandas==1.1.4
+igraph==1.0.0
+netCDF4==1.7.2
+numcodecs==0.13.1
+numpy>=1.26,<2.3
+pandas>=2,<3
+psutil>=5
+pyogrio==0.13.0
+pyproj==3.7.1
+requests>=2.32
+rich>=13
+shapely==2.1.2
+xarray==2025.4.0
+zarr==2.18.3

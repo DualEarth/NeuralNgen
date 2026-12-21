@@ -1,0 +1,24 @@
+{
+  "fabric": "/data/ngen/hydrofabric/conus_nextgen.gpkg",
+  "outlet": "nex-2987637",
+  "camels_hourly": {
+    "config": "../config_hourly_full_persistent.yml",
+    "gauge_id": "14139800",
+    "start": "1999-09-01",
+    "stop": "2011-10-01"
+  },
+  "mapping": {
+    "elev_mean": {
+      "column": "mean.elevation",
+      "factor": 0.01
+    },
+    "slope_mean": {
+      "column": "mean.slope",
+      "degrees": true,
+      "factor": 10
+    }
+  },
+  "train_start": "1999-10-01",
+  "validation_start": "2005-10-01",
+  "test_start": "2007-10-01"
+}

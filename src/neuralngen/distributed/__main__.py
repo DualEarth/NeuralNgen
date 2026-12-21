@@ -59,6 +59,13 @@ def main(argv=None):
     ]:
         cmd = sub.add_parser(command, help=description)
         cmd.add_argument("case", type=Path)
+        if command == "test":
+            cmd.add_argument(
+                "--device",
+                choices=("cpu", "cuda"),
+                default="cpu",
+                help="Hydraulic solver device. The OWP deployment LSTM stays on CPU.",
+            )
         if command == "train":
             cmd.add_argument(
                 "other_cases",
@@ -68,7 +75,19 @@ def main(argv=None):
                 help="Additional disjoint basins on the same training clock",
             )
             cmd.add_argument("--epochs", type=int, default=EPOCHS)
+            cmd.add_argument(
+                "--device",
+                choices=("cpu", "cuda"),
+                default="cpu",
+                help="Training device. CUDA also accelerates routing after a numerical check.",
+            )
             cmd.add_argument("--resume", action="store_true")
+            cmd.add_argument(
+                "--fine-tune",
+                type=Path,
+                metavar="PARENT_CONFIG",
+                help="Adapt a selected local OWP bundle to one study. Repeat on resume.",
+            )
         elif command == "route":
             cmd.add_argument("outputs", type=Path)
             cmd.add_argument(
@@ -92,6 +111,8 @@ def main(argv=None):
                 args.directory,
                 epochs=args.epochs,
                 resume=args.resume,
+                device=args.device,
+                fine_tune=args.fine_tune,
             )
         )
         return
@@ -108,7 +129,14 @@ def main(argv=None):
                 file=sys.stderr,
             )
         _check_attributes(study.domain, args.model_config)
-        result = evaluate(DistributedLSTM(model, study.domain), study, period="test")
+        system = DistributedLSTM(model, study.domain)
+        if args.device == "cuda":
+            if not torch.cuda.is_available():
+                raise RuntimeError("CUDA was requested but is unavailable")
+            system.channel.prepare_cuda(
+                torch.device("cuda", torch.cuda.current_device())
+            )
+        result = evaluate(system, study, period="test")
         with _publish(args.directory) as staged:
             result.metrics.to_csv(staged / "metrics.csv", index=False)
             result.series.to_csv(

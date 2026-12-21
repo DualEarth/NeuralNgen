@@ -148,10 +148,84 @@ def test_shared_bundle_pools_training_samples_and_replays_each_basin(
                 row.local_runoff_m3
             )
 
+    # Independent validation objective using the training scales and the
+    # number of available validation hours at each gauge.
+    for study in studies:
+        for i, gauge in enumerate(study.gauges):
+            rows = series[series.location_id == gauge.location_id]
+            err = rows.predicted_m3s - rows.observed_m3s
+            scale = np.nanstd(study.observed[i, study.train].numpy())
+            scale += 0.1 * np.nanstd(y) * areas[gauge.location_id] / 3.6
+            assert metrics.loc[gauge.location_id, "normalized_mse"] == pytest.approx(
+                np.nanmean((err / scale) ** 2)
+            )
+    assert best["validation_loss"] == pytest.approx(metrics.normalized_mse.mean())
     assert best["median_nse"] == pytest.approx(metrics.nse.median())
     history = pd.read_csv(run / "history.csv")
     assert history.scored_gauges.tolist() == [3]
     assert history.updates.tolist() == [1]
+
+
+def test_selection_penalizes_a_failed_gauge_even_when_the_median_improves(
+    studies, tmp_path, monkeypatch
+):
+    # In epoch 2 both gauges in the first basin are perfect, but the
+    # other basin fails. Test selection and recovery with known predictions.
+    original = training.gauge_metrics
+    offsets = iter([0.1, 0.1, 0.0, 50.0])
+
+    def controlled_metrics(series):
+        series["predicted_m3s"] = series.observed_m3s.fillna(0) + next(offsets)
+        return original(series)
+
+    monkeypatch.setattr(training, "gauge_metrics", controlled_metrics)
+    run = tmp_path / "selection"
+    first = train(studies, run, epochs=1)
+    selected = train(studies, run, epochs=2, resume=True)
+    assert selected == first
+    stats = pd.read_csv(run / "history.csv").set_index("epoch")
+    assert stats.median_nse.idxmax() == 2
+    assert stats.validation_loss.idxmin() == 1
+    best = json.loads((run / "best.json").read_text())
+    assert best["epoch"] == 1
+    assert best["median_nse"] == pytest.approx(stats.median_nse[1])
+    assert best["validation_loss"] == pytest.approx(stats.validation_loss[1])
+    model = OWPLSTM.from_owp(selected)
+    checkpoint = _latest(run)
+    torch.testing.assert_close(model.state_dict(), checkpoint["best_model"])
+    assert not torch.equal(
+        checkpoint["model"]["network.head.weight"], model.network.head.weight
+    )
+
+
+def test_constant_validation_flow_has_residual_but_no_nse(studies, tmp_path):
+    study = studies[-1]
+    study.observed[:, study.validation] = 5.0
+    config = train(studies, tmp_path / "constant", epochs=1)
+    metrics = pd.read_csv(config.parent / "validation_metrics.csv")
+    row = metrics.loc[metrics.location_id == "wb-4"].iloc[0]
+    counts = pd.read_csv(tmp_path / "constant" / "history.csv")
+    assert counts.loss_gauges.item() == 3
+    assert counts.scored_gauges.item() == 2
+    assert row.status == "constant" and np.isnan(row.nse)
+    assert row.normalized_mse > 0
+    selected = json.loads((config.parent / "selection.json").read_text())
+    assert selected["validation_loss"] == pytest.approx(metrics.normalized_mse.mean())
+
+
+def test_every_epoch_keeps_gauge_diagnostics_on_resume(studies, tmp_path):
+    run = tmp_path / "run"
+    train(studies, run, epochs=1)
+    file = run / "validation_history.csv"
+    file.unlink()
+    train(studies, run, epochs=2, resume=True)
+    history = pd.read_csv(file)
+    assert history.groupby("epoch").size().tolist() == [3, 3]
+    assert set(history.location_id) == {"wb-3", "nex-3", "wb-4"}
+    stats = pd.read_csv(run / "history.csv")
+    np.testing.assert_allclose(history.groupby("epoch").nse.median(), stats.median_nse)
+    assert stats.zero_runoff_validation_divides.between(0, 4).all()
+    assert stats.zero_runoff_basin_windows.between(0, 2).all()
 
 
 def test_both_basins_supply_gradients_to_the_shared_model(studies, tmp_path):
@@ -174,11 +248,11 @@ def test_both_basins_supply_gradients_to_the_shared_model(studies, tmp_path):
         observations.copy_(original)
 
 
-def test_regional_loss_weights_gauges_and_divides_across_basin_sizes(
+def test_residual_only_loss_weights_gauges_equally_across_basin_sizes(
     studies, tmp_path, monkeypatch
 ):
-    # Include a reversing internal gauge so the negative local-head penalty
-    # contributes measurably alongside the routed gauge objective.
+    # A reversing gauge drives some local heads below zero. Even then,
+    # only errors in routed discharge may enter the optimizer's objective.
     a = studies[0]
     junction = next(i for i, g in enumerate(a.gauges) if g.location_id == "nex-3")
     a.observed[junction, a.train] -= 12
@@ -188,10 +262,9 @@ def test_regional_loss_weights_gauges_and_divides_across_basin_sizes(
     def capture(system, *args):
         out = forward(system, *args)
         if system.training:
-            results[len(system.area)] = (
-                out.discharge_m3s.detach().numpy(),
-                out.negative_penalty.item(),
-            )
+            results[len(system.area)] = out.discharge_m3s.detach().numpy()
+            if len(system.area) == 3:
+                assert (out.local_mm_h == 0).any()
         return out
 
     monkeypatch.setattr(DistributedLSTM, "forward", capture)
@@ -202,16 +275,14 @@ def test_regional_loss_weights_gauges_and_divides_across_basin_sizes(
     floor = 0.1 * np.nanstd(depths)
     losses = []
     for s in studies:
-        q, _ = results[len(s.domain.network)]
+        q = results[len(s.domain.network)]
         for i, gauge in enumerate(s.gauges):
             p = q[list(gauge.faces)].sum(axis=0)
             y = s.observed[i, s.train].numpy()
             scale = np.nanstd(y) + floor * gauge.area_km2 / 3.6
             losses.append(np.nanmean(((p - y) / scale) ** 2))
-    penalty = (3 * results[3][1] + results[1][1]) / 4
-    assert penalty > 0
     actual = pd.read_csv(run / "history.csv").mean_loss.item()
-    assert actual == pytest.approx(np.mean(losses) + penalty, rel=1e-7)
+    assert actual == pytest.approx(np.mean(losses), rel=1e-7)
 
 
 def test_one_update_per_observed_window(studies, tmp_path, monkeypatch):
@@ -229,6 +300,7 @@ def test_one_update_per_observed_window(studies, tmp_path, monkeypatch):
     history = pd.read_csv(run / "history.csv")
     assert history.updates.tolist() == [3]
     assert history.scored_gauges.tolist() == [2]
+    assert history.loss_gauges.tolist() == [2]
     # Count actual Adam updates as well as the training log.
     moments = _latest(run)["optimizer"]["state"]
     assert {int(row["step"]) for row in moments.values()} == {3}
@@ -236,6 +308,10 @@ def test_one_update_per_observed_window(studies, tmp_path, monkeypatch):
         "location_id"
     )
     assert metrics.loc["wb-4", "status"] == "missing"
+    assert np.isnan(metrics.loc["wb-4", "normalized_mse"])
+    assert history.validation_loss.item() == pytest.approx(
+        metrics.loc[["nex-3", "wb-3"], "normalized_mse"].mean()
+    )
 
 
 def test_restart_tracks_second_region_but_excludes_future_test_data(studies, tmp_path):
@@ -340,3 +416,85 @@ def test_regional_gradient_through_lstm_and_routing_matches_finite_difference(st
                 p.copy_(value)
             slope = (values[0] - values[1]) / (2 * epsilon)
             assert slope == pytest.approx(norm.item(), rel=2e-3)
+
+
+def test_broadcast_moments_weight_all_divides_without_reducing_repeated_data(
+    studies, monkeypatch
+):
+    from neuralngen.distributed.data import _weather_moments
+
+    big, small = studies
+    copies = big.domain.forcing[:1].expand_as(big.domain.forcing)
+    shared = replace(big, domain=replace(big.domain, forcing=copies))
+    x = torch.cat([copies[:, big.train], small.domain.forcing[:, small.train]])
+    expected = torch.std_mean(x, dim=(0, 1), unbiased=False)
+    original = torch.std_mean
+
+    def check_size(weather, **kwargs):
+        assert weather.size(0) == 1
+        return original(weather, **kwargs)
+
+    monkeypatch.setattr(torch, "std_mean", check_size)
+    torch.testing.assert_close(_weather_moments([shared, small]), expected)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA routing")
+def test_gpu_regional_batch_matches_independent_solves(studies, tmp_path, monkeypatch):
+    pytest.importorskip("cuda.bindings")
+    # Two groups of unequal size, sparse observations and a partially unscored window.
+    monkeypatch.setattr(training, "CHUNK_HOURS", 4)
+    studies[1].observed[:, 6:10] = torch.nan
+    studies[1].observed[:, 2:6] = torch.tensor([0.5, 0.4, 0.6, 0.9])
+    together = tmp_path / "together"
+    train(studies, together, epochs=2, device="cuda")
+    split = tmp_path / "resumed"
+    train(studies, split, epochs=1, device="cuda")
+    best = train(studies, split, epochs=2, device="cuda", resume=True)
+    reference = _latest(together)
+    assert reference["routing_device"] == reference["device"]
+    resumed = _latest(split)
+    for key in ("model", "optimizer", "cuda_rng"):
+        torch.testing.assert_close(reference[key], resumed[key], rtol=0, atol=0)
+    pd.testing.assert_frame_equal(
+        pd.DataFrame(reference["validation_history"]),
+        pd.DataFrame(resumed["validation_history"]),
+    )
+    # The selected export must independently reproduce CPU evaluation.
+    model = OWPLSTM.from_owp(best)
+    expected = pd.read_csv(best.parent / "validation_predictions.csv")
+    for study in studies:
+        actual = evaluate(DistributedLSTM(model, study.domain), study).series
+        rows = expected[expected.location_id.isin(actual.location_id)]
+        np.testing.assert_allclose(
+            actual.predicted_m3s, rows.predicted_m3s, atol=1e-11, rtol=1e-10
+        )
+    with monkeypatch.context() as m:
+        m.setattr(
+            training,
+            "_groups",
+            lambda systems: [slice(i, i + 1) for i in range(len(systems))],
+        )
+        solo = tmp_path / "solo"
+        train(studies, solo, epochs=2, device="cuda")
+    separate = _latest(solo)
+    torch.testing.assert_close(
+        reference["model"], separate["model"], rtol=1e-6, atol=1e-7
+    )
+    assert reference["best_loss"] == pytest.approx(separate["best_loss"], rel=1e-6)
+
+
+def test_signature_of_shared_weather_matches_materialized_copies(studies):
+    study = studies[0]
+    forcing = study.domain.forcing
+    broadcast = forcing[:1].expand_as(forcing)
+    dense = broadcast.contiguous()
+
+    def signature(values):
+        domain = replace(study.domain, forcing=values)
+        return training._fingerprint(replace(study, domain=domain))
+
+    assert signature(broadcast) == signature(dense)
+    dense[1, study.test.start, 0] += 1
+    assert signature(broadcast) == signature(dense)
+    dense[1, study.validation.start, 0] += 1
+    assert signature(broadcast) != signature(dense)

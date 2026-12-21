@@ -2,7 +2,7 @@
 
 A single LSTM predicts incremental runoff in each divide. A differentiable channel network routes that runoff downstream. Observations supervise the **routed discharge** at identified reach ends or nexuses. The same exported LSTM can run separately inside each NextGen catchment using the Basic Model Interface (BMI). The channel model runs once over the whole contributing network.
 
-Start with one verified upstream basin. You can fit a regional model by listing additional disjoint basins in the same command. This research workflow runs on CPU. It does not perform multi-GPU training, reservoir operations or a simultaneous national simulation.
+Start with one verified upstream basin. You can fit a regional model by listing additional disjoint basins in the same command. The shared LSTM and its channel solver can train on one CUDA GPU or the CPU. The workflow excludes reservoirs and a simultaneous national simulation. For real weather and observations see [CAMELS training](#train-with-the-camels-basin-weather).
 
 ## Run the self-contained example
 
@@ -19,11 +19,109 @@ python -m neuralngen.distributed predict demo/case.json "$MODEL" demo/direct
 
 The tiny example uses moving storms, an invented rainfall reservoir and three reaches. Four days of spin-up precede four weeks of training and two separate one-week holdouts. The geometry is schematic. The run exercises optimization and deployment with only 36 updates. Expect poor scores with so few updates. For a longer recovery experiment see [Verification](#verification).
 
-Check `demo/run/study.json` for network geometry, gauge faces, areas, dates, training signature and software versions. Monitor `history.csv` for objective, gradient clipping, validation median NSE, update count and maximum hourly volume residual. `best.json` points to the best **validation** epoch. Each improvement gets a deployable directory containing `config.yml`, weights, the OWP scaler layout and validation CSVs.
+Check `demo/run/study.json` for network geometry, gauge faces, areas, dates, training signature and software versions. Monitor `history.csv` for training and validation loss, gradient clipping, validation median NSE, update count and maximum hourly volume residual. Check `validation_history.csv` for NSE and volume bias at every gauge and epoch. An improving regional median can hide a dry basin. `best.json` points to the best **validation** epoch. Each improvement gets a deployable directory containing `config.yml`, weights, the OWP scaler layout and validation CSVs.
 
 Use `--epochs 1` for a short plumbing test. To continue an interrupted run, repeat the train command with `--resume`. The epoch count is the total target. The trainer recovers the last committed epoch from `latest.pt` and repeats any unfinished pass. Keep one writer per directory. Use the same software, CPU settings, training data, network and split boundaries for reproducibility. Keep the selected epoch directory intact. On resume the trainer can rebuild missing validation tables from the checkpoint. Switching numerical backends can change the final digits of these results. Changing test values does not change the fit signature.
 
 The local `selection.json` carries the first permissible test hour. The CLI and Python evaluation of a locally loaded model reject a test period overlapping this model's fitting or selection dates. Newly selected bundles include a checksum over selection metadata, model parameters and scalers to help detect accidental file swaps. Earlier exports may lack that checksum. Check that cutoff independently for third-party bundles and keep the metadata with local ones. Training never uses a test score to select weights. Run `test` after selecting the model. The metrics include per-location valid hour counts, NSE, RMSE, volume bias in percent, peak bias and peak lag. A positive bias means overprediction. Volume bias uses net observed flow and is undefined for a nonpositive net total or one indistinguishable from zero at floating-point precision. Lag is positive for a late peak and is omitted for incomplete or tied records. Missing or constant observations have undefined NSE. The median includes only defined scores.
+
+## Workstation data directory
+
+Use `/data/ngen` for NextGen datasets on the GB10. Give each watershed its own directory. Store additional study periods separately to preserve the inputs to completed experiments. Keep model outputs, logs and Python environments in the project under `runs/`.
+
+| Path | Contents |
+|---|---|
+| `/data/ngen/hydrofabric/conus_nextgen.gpkg` | National v2.2 GeoPackage used by NeuralNgen |
+| `/data/ngen/hydrofabric/4/` | VPU Parquet files |
+| `/data/ngen/carmel/inputs/case.json` | Training case with relative references to the subset, forcing and observations |
+| `/data/ngen/carmel/` | USGS observations, raw USGS and AORC caches, earlier trial and storm replay inputs |
+| `/data/ngen/arroyo_seco/inputs/case.json` | Arroyo Seco near Pasadena, USGS 11098000 |
+| `/data/ngen/ngiab/hydrofabric/` | Standalone NGIAB download and graph cache |
+
+The local NGIAB preprocessor reads `/data/ngen` from `~/.ngiab/preprocessor` for named subsets. Its cache at `~/.ngiab/hydrofabric` links to the separate NGIAB cache above. The cached v2.2 GeoPackage initially links to the national file. NGIAB can replace its own link during a download. Check the selected version before comparing results. The Carmel preparation script reads the national file directly. Old paths under `runs/carmel` and `/data/hydrofabric` remain available through links. The shared CAMELS and HydroSHEDS source collections stay at their existing paths.
+
+## Train with the CAMELS basin weather
+
+From the repository root, on the GB10 workstation, launch the two-basin run with
+
+```sh
+./train_distributed_camels.sh
+```
+
+The script calls the distributed trainer with the [California case](../configs/distributed_camels/11284400.json), [Oregon case](../configs/distributed_camels/14139800.json) and `--device cuda`. It writes to `runs/distributed_camels`. The default interpreter is `$HOME/miniconda3/envs/neuralhydrology/bin/python`. Set `NEURALNGEN_PYTHON` if needed. The generic CLI defaults to CPU. A CUDA request fails if CUDA is unavailable. With `--device cuda`, the LSTM trains on the GPU. Look for `routing on cuda:0` at startup to confirm that the GPU is also integrating the channel equations and propagating their gradients. See [GPU requirements](#gpu-requirements).
+
+Add `--resume` to continue from the last complete epoch on the original device. For a prepared short run, see the [CAMELS pilot record](../development_logs_and_review/camels_hourly.md). The longer case has 314 sequential training windows per epoch. Even one full epoch is substantial.
+
+| USGS station | Outlet in this fabric | Divides | Catchment area, km² | Elevation range, m | Mean surface grade range, m/km |
+|---|---|---:|---:|---:|---:|
+| 11284400 · Big Creek near Groveland, CA | nex-3314041 | 7 | 41.6403 | 897.7–1008.0 | 91.4–145.4 |
+| 14139800 · South Fork Bull Run River, OR | nex-2987637 | 6 | 40.7691 | 505.6–924.6 | 92.4–199.6 |
+
+The cases warm up over September 1999, train from October 1999 through September 2005, validate from October 2005 through September 2007 and reserve October 2007 through September 2011 for testing. This skips a missing three-day temperature interval in Oregon in October 1998. The lumped 495-site run starts earlier. To compare skill, match the stations, dates, warm-up and observation masks first.
+
+The `camels_hourly` entry replaces both `forcings` and `observations`. It reads the data directory, forcing product and feature contract from the referenced [lumped YAML](../configs/config_hourly_full_persistent.yml). Relative YAML paths are resolved from the case directory and relative data directories from the YAML directory. The JSON controls the dates, outlet and terrain mapping. Training uses the distributed recipe. Use an eight-digit gauge string with leading zeros retained. The window includes `start` and excludes `stop`.
+
+Each basin uses its own hourly precipitation and temperature. Every upstream divide in the same case sees that pair, at the exact CSV label used by the lumped trainer. No time shift, copying onto disk, interpolation or zero filling is applied by training. The source labels alone cannot establish the original rainfall accumulation convention. For parity this path leaves them unchanged. All divides keep individual terrain, area, hidden state, cell state and channel storage. Any local runoff differences under identical weather come from the static inputs and the resulting state evolution. This setup cannot represent differences in storm timing within the basin.
+
+The v2.2 hydrofabric provides both predictors directly. See [all 13 rows](../development_logs_and_review/verification/camels_terrain.csv). The model reads the source GeoPackage each time, so the CSV is an audit record. The present conversions follow the local NGIAB producer. They require no additional HydroSHEDS rasters. Once official static attributes arrive, point `attributes` at the verified provider table and update the mapping for its units.
+
+Gauge observations come from the [hourly USGS CAMELS product](https://neuralhydrology.github.io/post/datasets/camels-us-hourly-nldas-and-streamflow/). The reader masks missing and negative values as in the lumped reader. It recovers measured m³/s from `QObs(mm/h)` using the third-line area in m² of that station's daily NLDAS forcing header divided by 3,600,000. This conversion was checked against local instantaneous USGS flow measurements. Each simulated local depth uses its own incremental polygon area. The single hourly target for each basin is compared with the sum of all incoming discharges at its chosen outlet. The case's gauge association and any available matching `camels_owp.txt` area are checked before training.
+
+To score the two longer cases after fitting, use the selected model from `best.json`.
+
+```sh
+export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
+PY="${NEURALNGEN_PYTHON:-$HOME/miniconda3/envs/neuralhydrology/bin/python}"
+MODEL=$("$PY" -c 'import json; print("runs/distributed_camels/" + json.load(open("runs/distributed_camels/best.json"))["config"])')
+for station in 11284400 14139800; do
+  "$PY" -m neuralngen.distributed test "configs/distributed_camels/$station.json" "$MODEL" "runs/distributed_camels/test-$station"
+done
+```
+
+To replace basin weather with spatially varying meteorology later, replace `camels_hourly` with the per-divide `forcings` and gauge `observations` files described below. Keep the same sites and scoring periods for a controlled comparison.
+
+## Train Carmel and Arroyo Seco together
+
+Use [these two California watersheds](../development_logs_and_review/carmel_arroyo_seco.md) to fit one fresh OWP LSTM with spatially varying hourly AORC precipitation and temperature. The two Carmel gauges and the Arroyo Seco gauge near Pasadena each contribute one third of the normalized residual objective. The channels and recurrent states remain separate. The cases share dates, a training recipe and one set of model weights.
+
+Both cases are already prepared on the workstation. To prepare Pasadena on a new installation, first set up the [Carmel preparation environment](../development_logs_and_review/carmel.md#rebuild-from-the-project-root), then run the following command once. Supply a new directory as the last argument for a separate copy.
+
+```sh
+PYTHONPATH="$PWD/src:$HOME/NGIAB_data_preprocess/modules" \
+    runs/carmel/prep-env/bin/python scripts/prepare_arroyo_seco.py
+```
+
+From the repository root with the neuralhydrology environment active, use a fresh output directory for a repeat. Keep the same input order for a restart. The two test calls use one selected configuration.
+
+```sh
+export PYTHONPATH="$PWD/src"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+CARMEL=/data/ngen/carmel/inputs/case.json
+ARROYO=/data/ngen/arroyo_seco/inputs/case.json
+RUN=runs/carmel_arroyo_seco_repeat
+python -u -m neuralngen.distributed train "$CARMEL" "$ARROYO" "$RUN" --device cuda --epochs 9
+MODEL=$(python -c 'import json, pathlib, sys; p = pathlib.Path(sys.argv[1]); print(p / json.loads((p / "best.json").read_text())["config"])' "$RUN")
+python -u -m neuralngen.distributed test "$CARMEL" "$MODEL" "$RUN/test-carmel" --device cuda
+python -u -m neuralngen.distributed test "$ARROYO" "$MODEL" "$RUN/test-arroyo_seco" --device cuda
+```
+
+## Fine-tune on one watershed with nested gauges
+
+Use one connected study with observations at both locations. The [Carmel River pilot](../development_logs_and_review/carmel.md) prepares spatially varying hourly AORC weather for 75 divides with NGIAB and combines two USGS gauges. Its prepared case is `/data/ngen/carmel/inputs/case.json`. To repeat the pilot in a fresh output directory, start from the NeuralNgen root.
+
+```sh
+CASE=/data/ngen/carmel/inputs/case.json
+PARENT=runs/overnight_water_years/regional13/epoch-009/config.yml
+RUN=runs/carmel/repeat
+python -m neuralngen.distributed train "$CASE" "$RUN" --device cuda --fine-tune "$PARENT" --epochs 3
+MODEL=$(python -c 'import json, pathlib, sys; p = pathlib.Path(sys.argv[1]); print(p / json.loads((p / "best.json").read_text())["config"])' "$RUN")
+python -m neuralngen.distributed test "$CASE" "$PARENT" "$RUN/test-parent" --device cuda
+python -m neuralngen.distributed test "$CASE" "$MODEL" "$RUN/test-selected" --device cuda
+```
+
+`--fine-tune` accepts one case and a selected NeuralNgen OWP bundle. Keep the parent configuration, model, scaler and `selection.json` together. The trainer checks the selection checksum and requires validation to start at or after the parent's recorded cutoff. It resets the optimizer and states, preserves the original input and output transforms, and trains all weights with one tenth of the normal learning rates. Gauge loss scales use only the new training observations. Supply the same parent when using `--resume`.
+
+Epoch 0 scores the original model on the new validation dates before any update. It wins ties and remains selected if no epoch improves the mean normalized validation error. Its bundle keeps the original positive OWP epoch. Read `best.json` for the local epoch and config. Each selected export records the source digest and local `fine_tune_epoch`. The `test` command uses CPU routing by default. `test --device cuda` checks and accelerates the channel solver while keeping the deployment LSTM on CPU, as in GPU training validation.
 
 ## Prepare a real basin
 
@@ -31,7 +129,7 @@ Supply one JSON case file. Paths are absolute or relative to its directory. The 
 
 ```json
 {
-  "fabric": "/data/hydrofabric/conus_nextgen.gpkg",
+  "fabric": "/data/ngen/hydrofabric/conus_nextgen.gpkg",
   "outlet": "nex-18825",
   "attributes": "static.csv",
   "forcings": "forcing.nc",
@@ -57,7 +155,7 @@ python -m neuralngen.distributed test basin_b/case.json "$MODEL" basin_b/test
 
 All cases must have the same UTC warm-up, train, validation and test start hours. They may have different test lengths. Use one verified fabric vintage. The loader rejects shared divide, reach, nexus or gauge IDs. Put nested gauges and tributaries sharing a junction in one connected case, with all observations in its CSV.
 
-Each basin carries separate recurrent and channel states. One shared parameter set learns from all basins. The trainer pools the input statistics across training divide-hours, static statistics across divides and target statistics across available gauge-hours. It accumulates gradients across basins, giving each gauge equal weight over the full training record. It clips and updates once per common window. A basin with no observations in a window still advances its states. Model selection uses the median across all defined validation gauge NSEs. `study.json` records each basin in command order, along with its signature, gauge support and channel mesh. Every basin's forcing must currently fit in memory.
+Each basin carries separate recurrent and channel states. One shared parameter set learns from all basins. The trainer pools the input statistics across training divide-hours, static statistics across divides and target statistics across available gauge-hours. It accumulates gradients across basins, giving each gauge equal weight over the full training record. It clips and updates once per common window. A basin with no observations in a window still advances its states. Select the epoch with the lowest `validation_loss`. This is the mean of per-gauge `normalized_mse` values on available validation hours, using the frozen training scales. `loss_gauges` counts gauges with validation residuals and `scored_gauges` counts those with a defined NSE. A gauge with constant validation flow contributes its residual even though NSE is undefined. A gauge with no validation observations is omitted. At least one gauge needs variable validation observations to report NSE. The median NSE describes the selected weights and can hide a large error at a single gauge. `study.json` records each basin in command order, along with its signature, gauge support and channel mesh. Every basin's forcing must currently fit in memory.
 
 For a spatial holdout, omit that basin from fitting and selection. Evaluate the selected bundle separately on the held-out basin after the test cutoff. Keep its case, reporting intervals and forcing history comparable. Report spatial transfer separately from temporal holdout skill on the fitted basins.
 
@@ -94,7 +192,7 @@ For NGIAB NetCDF use `ids`, `Time`, `TMP_2maboveground` and `APCP_surface`, or `
 from neuralngen.distributed.fabric import load_network
 from neuralngen.distributed.forcings import align_aorc
 
-net = load_network("/data/hydrofabric/conus_nextgen.gpkg", outlet="nex-18825")
+net = load_network("/data/ngen/hydrofabric/conus_nextgen.gpkg", outlet="nex-18825")
 align_aorc("raw_aorc.nc", net.divide_ids, "forcing.nc")
 ```
 
@@ -127,7 +225,7 @@ For rasters, install `python -m pip install -e '.[terrain]'`. Use a terrain elev
 from neuralngen.distributed.fabric import load_network
 from neuralngen.distributed.terrain import terrain_attributes
 
-fabric = "/data/hydrofabric/conus_nextgen.gpkg"
+fabric = "/data/ngen/hydrofabric/conus_nextgen.gpkg"
 network = load_network(fabric, outlet="nex-18825")
 table = terrain_attributes(
     fabric, network.divide_ids, "elevation.tif", "slope.tif",
@@ -138,15 +236,25 @@ table.to_csv("static.csv", mode="x")
 
 The helper applies band scale and offset, converts individual pixel angles to grade, intersects cells with actual divide polygons and weights by covered area. It rejects missing spatial support. Document source version, CRS, vertical datum, units and the exact fabric vintage with the CSV. A CSV alone cannot establish that its polygons match. Refit and validate after changing attribute products. For locally selected bundles, `selection.json` records each terrain variable’s minimum and maximum during training. The test, predict and realization commands report how many divides are outside each range and give an example. Values are preserved. A value inside the range can still be wrong, particularly if the units or source polygons differ. Check raster band units and metadata tags against the declared conversion. Conflicting units stop the import.
 
+## GPU requirements
+
+Use an environment with CUDA-enabled PyTorch, NVIDIA's CUDA Python bindings, NVRTC and the CUDA headers for cooperative groups and CCCL. The local GB10 setup has PyTorch 2.11.0+cu128, CUDA bindings 12.9.4 and NVRTC 12.8. Install the optional Python bindings alongside the distributed dependencies with `python -m pip install -e '.[distributed,cuda]'`. Set `CUDA_HOME` if the toolkit headers are outside the active environment and standard installation paths.
+
+The trainer compiles the packaged CUDA source once per device in the process. Each network must pass a short hydraulic comparison against PyTorch, including a gradient with respect to local lateral inflow. A failed preflight warns and keeps channel routing on CPU for that run. Errors during an actual solve stop training. The run records both `device` and `routing_device` in `study.json`. Resume requires the original training device and hydraulic backend. Keep the selected model files on CPU for portable NextGen deployment.
+
+A CUDA training window advances independent drainage graphs on separate streams. Each retains its own geometry, adaptive time steps, simulation state and gauge targets. Grouping limits concurrent activation and channel memory. Basins are never spatially split across an internal confluence. The solver saves hourly states and reconstructs one hour at a time in reverse. It supports first-order parameter gradients. The independent water-balance audit uses the host geometry. Validation uses the CPU deployment LSTM with the verified channel backend. Standalone test and BMI replay use CPU inference.
+
+Check throughput with the measured epoch seconds, number of updates and network size. GPU activity alone cannot distinguish useful work on a large drainage system from a few cells advancing many sequential hydraulic steps. The [overnight engineering record](../development_logs_and_review/overnight.md) describes matched timing and numerical comparisons.
+
 ## Standard training recipe
 
-For two weeks of training data or more, the trainer tries PyTorch CPU compilation for the repeated hydraulic step. The startup check compares both the forward result and its derivatives with ordinary PyTorch. An unavailable compiler or failed check keeps ordinary execution. The first epoch may have additional preparation cost. See `compiled_cpu_step` in `study.json` and the per-epoch `compiled` column. No local C++ build is required to run the example.
+When routing on CPU with two weeks of training data or more, the trainer tries PyTorch compilation for the repeated hydraulic step. The startup check compares both the forward result and its derivatives with ordinary PyTorch. An unavailable compiler or failed check keeps ordinary execution. The first epoch may have additional preparation cost. See `compiled_cpu_step` in `study.json` and the per-epoch `compiled` column. These fields refer only to CPU compilation. No local C++ build is required to run the example.
 
 The trainer initializes a fresh OWP-compatible model with a fixed seed. Imported checkpoints are available for inference and interoperability tests. The shared single-layer network uses precipitation, temperature, elevation and terrain slope in that order. Training fits input and target moments only on the training period. A constant predictor gets unit scale and a zero LSTM input column to avoid a random response when transferring to new divides. Observed flow converts to depth with each gauge's entire upstream area. For routing, local predicted depth in mm per hour times **incremental** area in km² divided by 3.6 gives lateral flow in m³/s.
 
 - Run the contributing divides of each basin together in graph order. Reset LSTM and channel states at the beginning of each epoch. Spin up from historical forcing, then carry both states chronologically. Truncate gradients at balanced windows of at most 168 hours. The final hour of each window is followed directly by the first of the next.
-- Fit 126 hidden units with forget bias 3, head dropout 0.4, seed 101, gradient norm clipping at 1 and Adam. The nine-epoch learning rates are 0.001 for epochs 1–2, 0.0008 for 3–4 and 0.0005 thereafter.
-- Minimize squared routed-flow errors normalized by each gauge's full training deviation plus 0.1 times the pooled depth deviation converted to the local gauge's units. Divide by each gauge's valid training count and average over gauges. Penalize negative raw depth before the nonnegative deployment clamp. A completely unobserved window advances state without an optimizer step.
+- Fit 126 hidden units with forget bias 3, head dropout 0.1, seed 101, gradient norm clipping at 1 and Adam. The nine-epoch learning rates are 0.001 for epochs 1–2, 0.0008 for 3–4 and 0.0005 thereafter.
+- Minimize squared routed-flow errors normalized by each gauge's full training deviation plus 0.1 times the pooled depth deviation converted to the local gauge's units. Divide by each gauge's valid training count and average over gauges. The sole loss is this normalized routed discharge residual. The OWP head clips negative predictions to zero. Check `zero_gradient_updates` for updates with vanishing gradients. Inspect `zero_runoff_basin_windows` for observed basin windows with no local runoff and `zero_runoff_validation_divides` for entire divides that stay dry through validation. These counts can also reflect genuinely dry conditions. A completely unobserved window advances state without an optimizer step.
 - Rebuild spin-up and simulation states with fixed weights and dropout off for validation and test. The initial state comes from forcing history only. Use independent spatial holdouts in future studies before claiming ungauged-basin skill.
 - The local model does not enforce a catchment water budget. The channel solver checks a separate conservation ledger. A small numerical residual cannot establish that land runoff or channel geometry is realistic.
 
@@ -168,7 +276,7 @@ python -m neuralngen.distributed route demo/case.json demo/native/outputs demo/r
 For a real basin use its GeoPackage in both feature positions. Keep the generated selectors, especially when using the national file. The demo's `fabric.gpkg` is only a relational training fixture. Use its two GeoJSON files for the native example.
 
 ```sh
-FABRIC=/data/hydrofabric/conus_nextgen.gpkg
+FABRIC=/data/ngen/hydrofabric/conus_nextgen.gpkg
 cd path/to/your/realization
 "$NGEN_EXE" "$FABRIC" "$(cat divides.txt)" "$FABRIC" "$(cat nexuses.txt)" realization.json
 ```
@@ -210,12 +318,16 @@ For nonstandard installation prefixes the development build also supplied `BOOST
 
 ## Verification
 
+To check that optimization learns the hidden local signal, run `scripts/verify_distributed_learning.py` with a new output directory. Two synthetic networks have known runoff driven by storms, temperature and terrain. Training sees only routed gauge measurements. The script replays the selected export on CPU and scores later dates in both fitted networks and a third unseen network. Review `summary.csv` alongside the individual values in `gauges.csv` and `divides.csv`. Both verification scripts default to CPU. The gradient script requires a successful CUDA preflight when CUDA is explicitly requested.
+
 ```sh
 python -m pip install -e '.[test,terrain]'
 python -m pytest -q
 python scripts/verify_channel_grid.py grid-check
-python scripts/benchmark_distributed.py recovery --days 365 --fabric /data/hydrofabric/conus_nextgen.gpkg --outlet nex-18825
-python scripts/verify_channel_gradients.py /data/hydrofabric/conus_nextgen.gpkg nex-18825 gradients.json
+python scripts/benchmark_distributed.py recovery --days 365 --fabric /data/ngen/hydrofabric/conus_nextgen.gpkg --outlet nex-18825
+python scripts/verify_channel_gradients.py /data/ngen/hydrofabric/conus_nextgen.gpkg nex-18825 gradients.json
+python scripts/verify_channel_gradients.py /data/ngen/hydrofabric/conus_nextgen.gpkg nex-3314041 gpu-gradients.json --device cuda
+python scripts/verify_distributed_learning.py runs/learning_check --device cuda
 ```
 
 Set `OWP_LSTM_ROOT` to the cloned OWP repository for comparison with its published example. Set `NGEN_EXE` and `NGEN_SAMPLE` to a compatible native binary and `ngen/data/gauge_01073000` for native tests. Those integrations skip when their external inputs are absent. The benchmark generates synthetic runoff and uses a 125 m reference grid. It evaluates the selected model on its synthetic test period automatically. Compare the routed gauge scores in `test_metrics.csv` with the withheld synthetic divide scores in `local_skill.csv`. The benchmark also writes `reference_runoff.csv`. This reroutes the known synthetic lateral inputs on the training grid to isolate the effect of the coarser hydraulics and count missed flow reversals. Treat these runs as numerical experiments. See the [results and experiment guide](../development_logs_and_review/verification/README.md) for the regional comparison. See the [development journal](../development_logs_and_review/distributed.md) for exact source revisions and experiments. The [three-hour review](../development_logs_and_review/distributed_review.md) documents the follow-up corrections, regression checks and remaining limitations.
