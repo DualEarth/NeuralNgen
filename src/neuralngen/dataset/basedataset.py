@@ -96,14 +96,19 @@ class BaseDataset(Dataset):
             "targets", self.targets.values(), cfg.target_variables
         )
         static = apply_scalers(static, self.static_scalers)
+        # Own writable storage once per basin for torch.from_numpy window views.
         self.static_attributes = {}
         for b in self.basins:
-            self.static_attributes[b] = static.loc[b].to_numpy(dtype=np.float32)
+            self.static_attributes[b] = static.loc[b].to_numpy(
+                dtype=np.float32, copy=True
+            )
             for frames, stats in [
                 (self.dynamic_inputs, self.dyn_scalers),
                 (self.targets, self.target_scalers),
             ]:
-                frames[b] = apply_scalers(frames[b], stats).to_numpy(dtype=np.float32)
+                frames[b] = apply_scalers(frames[b], stats).to_numpy(
+                    dtype=np.float32, copy=True
+                )
         self.window_size = cfg.sequence_length + cfg.batch_timesteps
         self.samples = []
         self._ends = []

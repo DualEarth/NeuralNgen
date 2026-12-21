@@ -83,7 +83,9 @@ def load_camels_us_attributes(
     dfs = []
     for txt_file in txt_files:
         df_temp = pd.read_csv(txt_file, sep=";", header=0, dtype={"gauge_id": str})
-        df_temp = df_temp.set_index("gauge_id", verify_integrity=True)
+        df_temp = df_temp.set_index("gauge_id")
+        if not df_temp.index.is_unique:
+            raise ValueError(f"Duplicate gauge_id in {txt_file}")
         dfs.append(df_temp)
 
     if not dfs:

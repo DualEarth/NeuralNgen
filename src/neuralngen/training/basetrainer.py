@@ -1,5 +1,6 @@
 """Train over aligned site batches or within-basin time chunks."""
 
+import hashlib
 import json
 import random
 import subprocess
@@ -14,6 +15,15 @@ from neuralngen.dataset.batches import batches, predict_batch
 from neuralngen.training.loss import ngenLoss
 from neuralngen.utils.distance import compute_distance_matrix
 from neuralngen.validate.epoch_validation import validate_epoch
+
+
+def _weight_digest(path):
+    """Identify the exact weights paired with a training state sidecar."""
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def seed_all(seed):
@@ -82,38 +92,8 @@ class BaseTrainer:
     def train(self):
         cfg = self.cfg
         for epoch in range(self.start_epoch, cfg.epochs + 1):
-            self.model.train()
             losses = []
-            for _ in range(cfg.epoch_coverage_factor):
-                states = {} if self.persistent else None
-                stream = batches(
-                    self.train_dataset,
-                    self.mode,
-                    persistent=self.persistent,
-                    shuffle=True,
-                    stride=self.stride,
-                )
-                for batch in tqdm(stream, desc=f"Epoch {epoch}", leave=False):
-                    pred, y = predict_batch(self.model, batch, self.device, states)
-                    if not torch.isfinite(y).any():
-                        continue
-                    data = {"y": y}
-                    if cfg.variogram_weight:
-                        data["distance_matrix"] = compute_distance_matrix(
-                            batch["x_info"], normalize=True
-                        )
-                    loss, _ = self.criterion({"y_hat": pred}, data)
-                    if not loss.requires_grad:
-                        continue
-                    self.optimizer.zero_grad(set_to_none=True)
-                    loss.backward()
-                    torch.nn.utils.clip_grad_norm_(
-                        self.model.parameters(),
-                        getattr(cfg, "clip_gradient_norm", float("inf")),
-                        error_if_nonfinite=True,
-                    )
-                    self.optimizer.step()
-                    losses.append(loss.item())
+            self._train_epoch(epoch, losses)
             if not losses:
                 raise ValueError("No batches with usable training labels")
             print(
@@ -129,43 +109,39 @@ class BaseTrainer:
             )
 
     def _train_epoch(self, epoch, epoch_losses):
-        """Run one training epoch. Override in subclasses for different strategies."""
-        all_pairs = self.train_dataset.samples.copy()
-        random.shuffle(all_pairs)
-
-        batch_size = self.cfg.batch_sites
-        batches = [all_pairs[i:i + batch_size] for i in range(0, len(all_pairs), batch_size)]
-
-        pbar = tqdm(batches, desc=f"Epoch {epoch}")
-        for batch_pairs in pbar:
-            batch_samples = [
-                self.train_dataset._load_window(basin, start_idx)
-                for basin, start_idx in batch_pairs
-            ]
-            batch = custom_collate(batch_samples)
-
-            x_d = batch["x_d"].to(self.device)
-            x_s = batch["x_s"].to(self.device)
-            y = batch["y"].to(self.device)
-
-            distance_matrix = compute_distance_matrix(batch["x_info"], normalize=True)
-
-            preds = self.model(x_d, x_s)
-            seq_len = self.cfg.sequence_length
-            y_hat = preds["y_hat"][..., seq_len:, :]
-            y_true = y[..., seq_len:, :]
-
-            loss, loss_components = self.criterion(
-                prediction={"y_hat": y_hat},
-                data={"y": y_true, "distance_matrix": distance_matrix},
+        """Run the shared calendar-aware batch scheduler."""
+        cfg = self.cfg
+        self.model.train()
+        for _ in range(cfg.epoch_coverage_factor):
+            states = {} if self.persistent else None
+            stream = batches(
+                self.train_dataset,
+                self.mode,
+                persistent=self.persistent,
+                shuffle=True,
+                stride=self.stride,
             )
-
-            self.optimizer.zero_grad()
-            loss.backward()
-            self.optimizer.step()
-
-            epoch_losses.append(loss.item())
-            pbar.set_postfix({"loss": loss.item()})
+            for batch in tqdm(stream, desc=f"Epoch {epoch}", leave=False):
+                pred, y = predict_batch(self.model, batch, self.device, states)
+                if not torch.isfinite(y).any():
+                    continue
+                data = {"y": y}
+                if cfg.variogram_weight:
+                    data["distance_matrix"] = compute_distance_matrix(
+                        batch["x_info"], normalize=True
+                    )
+                loss, _ = self.criterion({"y_hat": pred}, data)
+                if not loss.requires_grad:
+                    continue
+                self.optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(
+                    self.model.parameters(),
+                    getattr(cfg, "clip_gradient_norm", float("inf")),
+                    error_if_nonfinite=True,
+                )
+                self.optimizer.step()
+                epoch_losses.append(loss.item())
 
     def _save_model(self, epoch):
         path = self.run_dir / f"model_epoch{epoch:03d}.pt"
@@ -174,6 +150,8 @@ class BaseTrainer:
         torch.save(
             {
                 "epoch": epoch,
+                "weight_sha256": _weight_digest(path),
+                "train_basins": list(self.train_dataset.basins),
                 "optimizer": self.optimizer.state_dict(),
                 "python": random.getstate(),
                 "numpy": (alg, keys.tolist(), pos, has_gauss, cached),
@@ -205,8 +183,17 @@ class BaseTrainer:
             "persistent_state",
             "sequence_length",
             "learning_rate",
+            "epoch_coverage_factor",
+            "residual_loss",
+            "residual_weight",
+            "variogram_weight",
+            "fdc_weight",
+            "nse_reduction",
         ):
             if old[key] != current[key]:
+                raise ValueError(f"Resume configuration mismatch for {key}")
+        for key, default in (("dropout", 0.0), ("clip_gradient_norm", float("inf"))):
+            if getattr(old, key, default) != getattr(current, key, default):
                 raise ValueError(f"Resume configuration mismatch for {key}")
         for file in (self.run_dir / "scalers").glob("*.json"):
             if json.loads(file.read_text()) != json.loads(
@@ -216,6 +203,13 @@ class BaseTrainer:
         state = torch.load(
             path.with_suffix(".state.pt"), map_location="cpu", weights_only=True
         )
+        # Preserve compatibility with earlier sidecars missing these fields.
+        if "weight_sha256" in state and state["weight_sha256"] != _weight_digest(path):
+            raise ValueError("Resume weights do not match their optimizer sidecar")
+        if "train_basins" in state and state["train_basins"] != list(
+            self.train_dataset.basins
+        ):
+            raise ValueError("Resume training basins or ordering changed")
         self.model.load_state_dict(
             torch.load(path, map_location="cpu", weights_only=True)
         )

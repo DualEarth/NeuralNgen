@@ -6,6 +6,7 @@ import torch
 from neuralngen import Config, NgenLSTM
 from neuralngen.dataset import dataset_class
 from neuralngen.dataset.batches import batches
+from neuralngen.dataset.camelsus import load_camels_us_attributes
 from neuralngen.dataset.normalization import (
     apply_scalers,
     compute_scalers,
@@ -160,3 +161,69 @@ def test_multi_target(data):
     assert len(m) == 6
     assert m[m.target == "other"].nse.isna().all()
     assert p[p.target == "other"].predicted_cfs.isna().all()
+
+
+def test_persistent_entrypoint(data):
+    from neuralngen.training import BasinChronoInterleaveSampler, PersistentTrainer
+
+    cfg = data(gap=True, persistent_state=False)
+    trainer = PersistentTrainer(cfg, NgenLSTM.from_config(cfg), dataset_class(cfg))
+    assert trainer.persistent and not cfg.persistent_state
+    trainer.train()
+    assert (trainer.run_dir / "validation_epoch001.csv").exists()
+    sampler = BasinChronoInterleaveSampler(
+        {"empty": [], "active": [(1, 0), (1, 2), (1, 4)]}, 2
+    )
+    assert len(sampler) == len(list(sampler)) == 2
+
+
+def test_duplicate_camels_gauge_ids(tmp_path):
+    folder = tmp_path / "camels_attributes_v2.0"
+    folder.mkdir()
+    (folder / "camels_topo.txt").write_text(
+        "gauge_id;elev_mean\n01013500;1\n01013500;2\n"
+    )
+    with pytest.raises(ValueError, match="Duplicate gauge_id.*camels_topo"):
+        load_camels_us_attributes(tmp_path, ["01013500"], ["elev_mean"])
+
+
+@pytest.mark.parametrize(
+    ("key", "new_value"),
+    [
+        ("dropout", 0.7),
+        ("clip_gradient_norm", 2.0),
+        ("residual_loss", "rmse"),
+        ("fdc_weight", 0.5),
+        ("epoch_coverage_factor", 3),
+    ],
+)
+def test_resume_rejects_changed_training_recipe(data, key, new_value):
+    cfg = data()
+    source = build_trainer(cfg)
+    source.train()
+    other = build_trainer(Config({**cfg.as_dict(), key: new_value}))
+    with pytest.raises(ValueError, match=key):
+        other.resume(source.run_dir / "model_epoch001.pt")
+
+
+def test_resume_checks_paired_weights_and_order_but_accepts_previous_sidecars(data):
+    cfg = data(epochs=2)
+    source = build_trainer(cfg)
+    source.train()
+    one = source.run_dir / "model_epoch001.pt"
+    other = build_trainer(cfg)
+    other.train_dataset.basins.reverse()
+    with pytest.raises(ValueError, match="basins"):
+        other.resume(one)
+    other.train_dataset.basins.reverse()
+    original = one.read_bytes()
+    one.write_bytes((source.run_dir / "model_epoch002.pt").read_bytes())
+    with pytest.raises(ValueError, match="optimizer sidecar"):
+        other.resume(one)
+    one.write_bytes(original)
+    path = one.with_suffix(".state.pt")
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    del state["weight_sha256"], state["train_basins"]
+    torch.save(state, path)
+    other.resume(one)
+    assert other.start_epoch == 2

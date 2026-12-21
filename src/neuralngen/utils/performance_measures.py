@@ -8,7 +8,7 @@ def nse(y_true, y_pred):
         raise ValueError("Expected matching one-dimensional series")
     valid = np.isfinite(y)
     y, p = y[valid], p[valid]
-    if not len(y) or not np.isfinite(p).all():
+    if len(y) < 2 or np.ptp(y) == 0 or not np.isfinite(p).all():
         return np.nan
     denominator = np.square(y - y.mean()).sum()
     return 1 - np.square(y - p).sum() / denominator if denominator > 0 else np.nan
