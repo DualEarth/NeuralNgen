@@ -102,13 +102,18 @@ def _hourly(document, gauge, start, stop, *, selected_stop=None):
 
 def _station(root, gauge, start, stop):
     pieces, records = [], []
-    # These USGS sites report every 15 minutes. One year fits a single page.
+    # Some gauges change to five-minute telemetry, exceeding the annual
+    # page limit. Four months fit on one page at either sampling interval.
+    months = 12
     while start < stop:
-        year_end = (pd.Timestamp(start) + pd.DateOffset(years=1)).date()
-        end = min(stop, year_end)
+        short_end = (pd.Timestamp(start) + pd.DateOffset(months=4)).date()
+        if (root / "raw_usgs" / f"{gauge}_{start}_{short_end}.json.gz").is_file():
+            months = 4
+        request_end = (pd.Timestamp(start) + pd.DateOffset(months=months)).date()
+        end = min(stop, request_end)
         # Reuse a complete cached year even for a shorter final request.
-        if (root / "raw_usgs" / f"{gauge}_{start}_{year_end}.json.gz").is_file():
-            end = year_end
+        if (root / "raw_usgs" / f"{gauge}_{start}_{request_end}.json.gz").is_file():
+            end = request_end
         url = (
             f"{API}?monitoring_location_id=USGS-{gauge}&parameter_code=00060"
             f"&datetime={start}T00:00:00Z%2F{end - timedelta(days=1)}T23:59:59Z"
@@ -118,6 +123,13 @@ def _station(root, gauge, start, stop):
         cached = path.is_file()
         raw = gzip.decompress(path.read_bytes()) if cached else _download(url)
         document = json.loads(raw)
+        if (
+            months == 12
+            and end > short_end
+            and any(link["rel"] == "next" for link in document["links"])
+        ):
+            months = 4
+            continue
         series, record = _hourly(document, gauge, start, end, selected_stop=stop)
         if not cached:
             with TemporaryDirectory(dir=path.parent) as tmp:

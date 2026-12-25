@@ -1,0 +1,167 @@
+\clearpage
+\phase{Verification results}
+\section{Routing carries a learning signal to every reach}\label{sec:results}
+\subsection{All 81 reaches affected outlet discharge}\label{sec:sensresult}
+In the two-pulse experiment (Section~\ref{sec:diagnostic}), the outlet objective had a nonzero derivative with respect to at least one hour of lateral inflow on every reach. The unperturbed Carmel simulation used 6,853 accepted substeps in 72 hours. Arroyo Seco used 3,253. For each of the three perturbations, the CPU and GPU calculations of the reverse derivative agreed within \(2.23\times10^{-16}\) in absolute value.
+
+\fig{derivatives}{The largest derivative discrepancy occurred for the second pulse.}{For each perturbation, bars show the larger relative difference across CPU and GPU between the reverse derivative and a centered difference. The two colors represent the perturbation size \(\eta\). Both panels use the same vertical scale.}
+
+The largest relative discrepancy was 0.1483\% on the Carmel and 0.0359\% on Arroyo Seco. Both occurred when perturbing the second pulse by the smaller step. For the Carmel comparison the positive perturbation required 6,853 substeps and the negative perturbation required 6,852. The reverse derivative used the unperturbed clock in both comparisons. The adaptive calculation therefore evaluated two slightly different sequences of updates.
+
+\subsection{Hourly channel balances closed within numerical tolerance}
+We applied the reach and network checks of Section~\ref{sec:balance} to the same runs. Table~\ref{tab:volume} reports the largest absolute network residual over the 72 hours and both devices. No reach or network interval exceeded its volume tolerance. Peak simulated discharge provides the scale of the artificial flow through each mesh.
+
+\begin{blocktable}{volume}{\topic{The two meshes conserved the prescribed inflow.} Peak flow is in \flow. The last column gives the maximum absolute network residual in \(\mathrm{m^3}\) over a one-hour interval.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+River & Cells & Sensitive reaches & Peak flow & Volume residual\\
+\midrule
+Carmel & 811 & 75 of 75 & 130.48 & \(4.19\times10^{-9}\)\\
+Arroyo Seco & 68 & 6 of 6 & 11.86 & \(8.00\times10^{-11}\)\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+
+\clearpage
+\subsection{Grid refinement changed both flows and gradients}
+Refining the numerical grid reduced both distances from the 125~m solution (Section~\ref{sec:refinement}). At the 500~m training resolution, the relative hydrograph differences were 0.80\% for Carmel and 0.37\% for Arroyo Seco. The corresponding gradient differences were 1.91\% and 1.08\%. On both rivers the maximum hourly flow occurred at the same hour on all four grids.
+
+\begin{blocktable}{refine}{\topic{Refinement changes the gradients used for training.} Distances use the 125~m solution of the same river as the reference. Each column pair gives the hydrograph and gradient differences in percent.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Carmel River} & \multicolumn{2}{c}{Arroyo Seco}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Maximum length & \(e_Q\) & \(e_G\) & \(e_Q\) & \(e_G\)\\
+\midrule
+1,000~m & 2.432 & 5.208 & 0.956 & 2.478\\
+500~m & 0.803 & 1.913 & 0.371 & 1.077\\
+250~m & 0.225 & 0.680 & 0.116 & 0.361\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+\subsection{Recurrent precision affected the gradient check}
+The wettest training windows began on 23 January 2021 at 20:00 UTC for Carmel and 25 December 2021 at 09:00 UTC for Arroyo Seco. Basin-average precipitation totaled 248.8 and 192.3~mm over the corresponding 167 hours. Each gradient check used both rivers in the objective (Section~\ref{sec:weights}).
+
+\fig{precision}{Recurrent and readout gradients respond differently to arithmetic precision.}{Each curve identifies the basin used to select the window and the arithmetic used by the recurrent layer. The vertical scale is logarithmic. TF32 permits reduced precision for recurrent products. FP32 uses full single precision.}
+
+Across the eight recurrent comparisons per arithmetic mode, the median relative discrepancy was 2.05\% with TF32 enabled and 0.011\% with full single precision. At the smallest step, both full-precision differences were below 0.011\%. The largest was 2.40\% at the largest step in the Arroyo Seco window, when three local outputs changed between positive and zero. All readout differences were below 0.01\%.
+
+\clearpage
+\subsection{The masks preserved equal gauge weights}
+Applying a one-scale residual to each gauge separately (Section~\ref{sec:masktest}) gave an average window loss within \(10^{-12}\) of \(1/3\) in all three experiments. The training calendar included a 347-hour gap in the Pasadena observations. That gap covered one complete optimization window. The channel and recurrent states at Pasadena continued through the gap while the Carmel gauges supplied the gradient.
+
+\begin{blocktable}{unit}{\topic{Unequal observation counts produced the same normalized contribution.} The residual scale is in \flow. The loss is dimensionless.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+Gauge & \(s_g\) & Observed windows & One-scale loss\\
+\midrule
+Robles Del Rio & 6.85998 & 209 of 209 & 0.333333\\
+Near Carmel & 6.35909 & 209 of 209 & 0.333333\\
+Pasadena & 0.51334 & 208 of 209 & 0.333333\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+\subsection{Zero runoff in one basin still allowed a joint update}
+The two basins provided 417 observed basin windows per epoch. Figure~\ref{fig:optimization} distinguishes a basin that produced zero runoff throughout a window from an update with a zero gradient across both basins. A single parameter update integrates all of the observed basins at that time (Sections~\ref{sec:windows} and~\ref{sec:masktest}).
+
+\fig{optimization}{A basin can produce zero runoff while the shared model learns.}{Panel a counts optimizer steps out of 209 in each epoch. Panel b counts observed basin windows out of 417. A basin window includes all divides in one river network over one training sequence.}
+
+The 30 epochs comprised 6,270 optimizer steps. The gradient norm exceeded 1 at 1,005 steps and was zero at 241 steps. Across 12,510 observed basin windows, 1,535 produced zero runoff on every divide. At most 482 of those windows could coincide with zero joint gradients. At least 1,053 therefore coincided with a nonzero joint gradient. The largest absolute hourly network balance residual was \(1.15\times10^{-9}\)~\(\mathrm{m^3}\).
+
+The number of divides producing zero runoff over the entire validation year ranged from 0 to 31 across epochs. The minimum validation loss occurred at epoch 27, when 16 of 81 divides produced zero runoff. Gauge weighting preserved the contribution of each observation record while allowing substantial variation in the number of active runoff sources.
+
+\clearpage
+\subsection{Restart and test changes preserved the fitted weights}
+In the two-epoch experiment of Section~\ref{sec:repro}, all four combinations of restart and test data produced the same selected epoch and validation objective. The final and selected weights, optimizer moments, random state and data signature were identical. All three validation tables matched byte for byte. This comparison covers six parameter updates and one checkpoint boundary under fixed gauge membership.
+
+When we changed the gauge measurements in the independent transfer fixture, predictions were unchanged. The overlap checks rejected repeated network identifiers before routing. We also presented each original training basin to the transfer evaluator as a proposed new case. Both were rejected. That test exercises the distinction between a later period on a known river and an independent river on the same calendar.
+
+\subsection{A native NextGen restart preserved every hourly output}
+The network simulations in Section~\ref{sec:bmimethod} produced 13,608 hourly local runoff values and the same number of reach discharges. We restarted the 75 Carmel instances and the six Arroyo Seco instances after hour 73. Under both the standalone Python interface and the native NextGen host, every local output, routed reach discharge and outlet sum agreed exactly with its counterpart from the uninterrupted run.
+
+\begin{blocktable}{deployment}{\topic{Native and batched calculations agreed to within \(10^{-6}\) in the stated units.} Entries are the maximum absolute differences across all hours and applicable locations. The same OWP export supplied both calculations.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrr@{}}
+\toprule
+Output & Unit & Carmel River & Arroyo Seco\\
+\midrule
+Local depth rate & \rate & \(8.94\times10^{-8}\) & \(1.12\times10^{-7}\)\\
+Lateral flow & \flow & \(3.85\times10^{-7}\) & \(2.75\times10^{-7}\)\\
+Reach discharge & \flow & \(8.63\times10^{-7}\) & \(2.45\times10^{-7}\)\\
+Outlet discharge & \flow & \(6.33\times10^{-7}\) & \(2.39\times10^{-7}\)\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+To distinguish the effects of batching from those of host execution, we compared the native outputs with the standalone hourly Python BMI outputs. The largest absolute outlet differences were \(5.33\times10^{-14}\)~\flow{} for the Carmel River and \(3.55\times10^{-15}\)~\flow{} for Arroyo Seco. Both are several orders of magnitude smaller than the differences from batched inference in Table~\ref{tab:deployment}. The two hourly implementations advance one divide at a time. The batched implementation advances all divides in a river together.
+
+At the Carmel outlet we compared a single terminal discharge. At Pasadena we compared the sum of three independent terminal discharges. The same restart procedure preserved both outlet definitions and the channel storage carried across the boundary.
+\clearpage
+\subsection{Twelve additional networks preserved independent solutions}
+The 12 prepared California networks contain 346 additional divides and 3,741 hydraulic cells. Their incremental areas agreed with the corresponding polygon areas. No pair of networks shared a model identifier or intersected over a positive area above the numerical tolerance (Section~\ref{sec:regional}). The maximum absolute discrepancy from the drainage area reported by USGS was 4.17\% at Alamo Pintado Creek. The minimum period coverage was 83.45\% at San Lorenzo Creek during the fitting years.
+
+\fig{coverage}{Station coverage varies among calendar periods.}{Labels give USGS identifiers. Panel a compares the total modeled area with the station inventory. Panel b shows valid hours as a percentage of each period. Each row describes one independent network.}
+
+The local area check identified two adjacent divides on San Lorenzo Creek where the flowpath area and polygon area differed by \(+2.379\) and \(-2.379\)~\area. The discrepancies canceled in the basin total. The incremental areas used by the model agreed with the polygons in both cases. Across the 12 networks the nearest terminal flowpath was 0.8 to 108.7~m from its station. The modeled outlet points lay 84 to 2,503~m from the stations.
+
+The first GPU group contained eight networks and the second four. The grouped and separate calculations returned identical hourly discharge and lateral-input gradients at all 24,912 reach-hours. They also gave identical final depths, velocities and step counts. Each of the 346 reaches had at least one nonzero sensitivity. The largest absolute hourly network volume residual was \(4.96\times10^{-9}\)~\(\mathrm{m^3}\). Across the 72 hours the individual networks required between 3,284 and 19,748 substeps.
+
+\clearpage
+\subsection{Ten windows accounted for 87\% of the zero-flow loss}
+All 13 gauges in the 12-network fit had higher mean precipitation and discharge during validation than during training (Section~\ref{sec:periods}). The median of the precipitation ratios was 2.43 and that of the discharge ratios was 5.15. Alamo Pintado Creek had the largest discharge ratio. Its mean observed depth rate increased from 0.000105 to 0.00496~\rate.
+
+\fig{periods}{The validation year was wetter at every gauge.}{Each point in panel a represents a gauge. The vertical scale is logarithmic. Panel b plots the cumulative share of the loss from a constant zero prediction in calendar order. The dashed line gives each window the same share.}
+
+Ten of the 209 windows contributed 87.40\% of the reference loss. The final 13 windows together contributed 0.0035\%. These fractions describe the timing of the normalized squared observations. Actual updates depend on the simulated discharge and the derivative through the network.
+
+At equal errors in units of runoff depth, Alamo Pintado Creek and San Lorenzo Creek below Bitterwater Creek accounted for 50.34\% and 27.29\% of the loss, respectively. The two gauges had the smallest training scales in depth units. The equal coefficients on standardized errors in Eq.~\eqref{eq:loss} therefore give different weights to the same physical depth error.
+
+\subsection{The common depth scale reduced the validation residual}
+In the paired continuation of Section~\ref{sec:paired}, all 13 gauges retained the same validation counts and denominators. With the common training depth scale, the mean validation loss fell from 11.362 to 10.054 at epoch 23 and from 11.460 to 9.960 at epoch 24. The reductions were 11.52\% and 13.09\%, respectively. The loss decreased at each of the 13 gauges in both comparisons.
+
+\clearpage
+\subsection{The validation records reproduced every selected epoch}
+Each of the fits in Table~\ref{tab:regionalruns} completed 30 epochs and 6,270 optimizer steps on the GB10. All fitting gauges contributed to the validation loss at every epoch. We recovered the same minimum in each fit by reconstructing the validation loss from the individual gauge errors and their training scales (Section~\ref{sec:transfer}).
+
+\begin{blocktable}{regionalruns}{\topic{Each spatial batch retained the same 209 updates per epoch.} Clipped and zero refer to counts of gradient norms over all 30 epochs. Epoch identifies the selected checkpoint. Dry counts divides that produced zero local runoff over the entire validation year at that checkpoint.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrrrr@{}}
+\toprule
+Round & Rivers & Gauges & Divides & Cells & Clipped & Zero & Epoch & Dry\\
+\midrule
+1 & 2 & 3 & 81 & 879 & 1,005 & 241 & 27 & 16\\
+2 & 12 & 13 & 400 & 4,303 & 885 & 510 & 27 & 0\\
+3 & 13 & 14 & 413 & 4,466 & 821 & 724 & 29 & 0\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+The two-river and 12-river fits both selected epoch 27. The selected two-river model had 16 divides with zero total runoff over the validation year. The 12-river model produced some runoff on all 400 divides. The 13-river fit retained all 14 gauge records through the change of training scale. Reconstructing the original gauge denominators gave its minimum at epoch 29, seven epochs after the last update with gauge-specific training scales.
+
+\begin{blocktable}{regionaltransfer}{\topic{The archived clock preserved the full transfer record.} Paired hours require valid observed flow. All simulated hours after spin-up enter the transfer balance check. The last two columns give the maximum absolute hourly network volume residual in \(\mathrm{m^3}\) during optimization and spatial transfer.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rlrrrr@{}}
+\toprule
+Round & USGS ID & Paired & Simulated & Training & Transfer\\
+\midrule
+1 & 11141280 & 46,159 & 49,680 & \(1.15\times10^{-9}\) & \(4.37\times10^{-11}\)\\
+2 & 11132500 & 48,432 & 49,680 & \(2.30\times10^{-9}\) & \(1.60\times10^{-10}\)\\
+3 & 11143000 & 48,575 & 49,680 & \(5.44\times10^{-9}\) & \(1.60\times10^{-10}\)\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+Each spatial test covered the same 49,680 hours (Table~\ref{tab:regionaltransfer}). The number of pairs varied because the stations had different gaps. A missing observation removed the corresponding residual while the model continued to integrate the weather and route water through the network. The hourly volume residual includes these intervals.
+
+The independent station records gave the same masks as the archived predictions. The recomputed full-record and three period-specific statistics agreed with the saved values to within \(10^{-10}\) in efficiency and \(10^{-10}\) percentage points in volume bias. The recomputation gave the same decision for every spatial test. Each of the three rivers fell below the efficiency criterion and had a volume deficit greater than 25\%.
+
+\clearpage
+\subsection{High flows had lower hourly coverage at several gauges}
+The 70 selected precipitation hours in Section~\ref{sec:inputs} supplied 2,135 divide-hour comparisons. The maximum absolute difference between the independent grid calculation and the prepared fields was \(1.48\times10^{-7}\)~mm for precipitation and \(5.59\times10^{-8}\)~K for temperature. For the 24,364 gauge-days with complete hourly observations and unqualified daily values, all 30 gauge-period correlations exceeded 0.9999. The largest absolute difference in volume was 0.405\%.
+
+\fig{flow_coverage}{Hourly coverage and represented volume differed most at Lopez Creek.}{Panel a compares the fraction of usable hours on all fitting days with that on days above the 95th percentile of observed daily discharge. Panel b compares the volume represented by accepted hours with the volume from all approved daily means. Labels are USGS station identifiers.}
+
+At Lopez Creek (11141280), 93.25\% of fitting hours had usable observations, but coverage fell to 34.95\% on high-flow days. The accepted hours represented 64.20\% of the volume in the daily record. Near Carmel (11143250), the corresponding values were 97.10\%, 46.40\% and 71.07\%. At Robles Del Rio (11143200), upstream on the same river, the hourly record represented 99.80\% of the daily volume.
+
+\subsection{Measured peaks exceeded the local readout bound}
+At the third fit's selected epoch, the local readout bound in Section~\ref{sec:capacity} was 0.6234~\rate. All 14 validation gauges had measured depth rates above that value. The 1,625 hours above the bound represented 1.36\% of 119,819 valid gauge-hours. Across gauges, the median share of observed volume in those hours was 30.86\%. The median share attributable to the portion above the bound was 16.30\%.

@@ -4,6 +4,10 @@ NeuralNgen trains hydrological LSTMs for NextGen. The CAMELS-US workflow compare
 
 ## Distributed OWP LSTM
 
+The [OWP snow sample](development_logs_and_review/owp_snow.md) compares a basin-average control with distributed training and documents the fixed spatial holdout.
+
+The [methods manuscript](manuscript/main.pdf) describes the training equations, numerical checks and NextGen interface. The [editable source and figure data](manuscript/README.md) accompany it. The [coastal experiment record](development_logs_and_review/coastal.md) documents the 30-epoch procedure, the independent basin sequence and the evaluation criteria.
+
 On the GB10, [NextGen data](docs/distributed.md#workstation-data-directory) live in `/data/ngen`. The Carmel River case is `/data/ngen/carmel/inputs/case.json`. The [two-basin training guide](docs/distributed.md#train-carmel-and-arroyo-seco-together) pairs it with Arroyo Seco near Pasadena. Training outputs remain in `runs/`.
 
 Follow the [distributed training and NextGen guide](docs/distributed.md) to fit hourly divide runoff from routed gauge observations, swap terrain attributes, export a BMI realization and route native outputs. For the two real CAMELS networks, use `./train_distributed_camels.sh` on the GB10. The [CAMELS guide](docs/distributed.md#train-with-the-camels-basin-weather) explains the shared basin weather, per-divide terrain and GPU training setup. The [GPU guide](docs/distributed.md#gpu-requirements) explains how to confirm CUDA routing and the [engineering log](development_logs_and_review/overnight.md) records weight checks. The CPU example below generates synthetic inputs in a new directory.

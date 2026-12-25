@@ -76,6 +76,12 @@ def main(argv=None):
             )
             cmd.add_argument("--epochs", type=int, default=EPOCHS)
             cmd.add_argument(
+                "--pooled-depth-after",
+                type=int,
+                metavar="EPOCH",
+                help="Use the pooled depth scale for regional updates after EPOCH. Validation keeps the gauge scales.",
+            )
+            cmd.add_argument(
                 "--device",
                 choices=("cpu", "cuda"),
                 default="cpu",
@@ -113,6 +119,7 @@ def main(argv=None):
                 resume=args.resume,
                 device=args.device,
                 fine_tune=args.fine_tune,
+                pooled_depth_after=args.pooled_depth_after,
             )
         )
         return

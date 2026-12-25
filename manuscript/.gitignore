@@ -1,0 +1,7 @@
+NeuralNgen-source.zip
+/build/
+*.aux
+*.bbl
+*.blg
+*.out
+*.toc

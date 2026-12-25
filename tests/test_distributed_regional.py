@@ -451,6 +451,7 @@ def test_gpu_regional_batch_matches_independent_solves(studies, tmp_path, monkey
     train(studies, split, epochs=1, device="cuda")
     best = train(studies, split, epochs=2, device="cuda", resume=True)
     reference = _latest(together)
+    assert reference["cudnn_rnn_precision"] == "ieee"
     assert reference["routing_device"] == reference["device"]
     resumed = _latest(split)
     for key in ("model", "optimizer", "cuda_rng"):
@@ -498,3 +499,95 @@ def test_signature_of_shared_weather_matches_materialized_copies(studies):
     assert signature(broadcast) == signature(dense)
     dense[1, study.validation.start, 0] += 1
     assert signature(broadcast) != signature(dense)
+
+
+@pytest.mark.parametrize("modern", [True, False])
+def test_recurrent_precision_is_scoped_and_preserves_legacy_restarts(
+    monkeypatch, modern
+):
+    from types import SimpleNamespace
+
+    backend = SimpleNamespace(allow_tf32=True)
+    if modern:
+        backend.rnn = SimpleNamespace(fp32_precision="tf32")
+    monkeypatch.setattr(training.torch.backends, "cudnn", backend)
+
+    def enabled():
+        return backend.rnn.fp32_precision == "tf32" if modern else backend.allow_tf32
+
+    with training._recurrent_precision({}):
+        assert enabled()
+    strict = training._recurrent_precision({"cudnn_rnn_precision": "ieee"})
+    with pytest.raises(RuntimeError, match="interrupted"), strict:
+        assert not enabled()
+        raise RuntimeError("interrupted")
+    assert enabled()
+    invalid = training._recurrent_precision({"cudnn_rnn_precision": "typo"})
+    with pytest.raises(ValueError, match="precision"), invalid:
+        pytest.fail("Corrupt checkpoint executed")
+
+
+def test_depth_transition_changes_training_only_and_survives_resume(
+    cases, studies, tmp_path
+):
+    control = tmp_path / "gauge"
+    direct = tmp_path / "depth"
+    resumed = tmp_path / "resumed"
+    train(studies, control, epochs=2)
+    main(
+        [
+            "train",
+            *map(str, cases),
+            str(direct),
+            "--epochs",
+            "2",
+            "--pooled-depth-after",
+            "1",
+        ]
+    )
+    train(studies, resumed, epochs=1, pooled_depth_after=1)
+    with pytest.raises(ValueError, match="recipe"):
+        train(studies, resumed, epochs=2, resume=True)
+    with pytest.raises(ValueError, match="recipe"):
+        train(studies, resumed, epochs=2, resume=True, pooled_depth_after=2)
+    train(studies, resumed, epochs=2, resume=True, pooled_depth_after=1)
+    first, second, repeated = map(_latest, (control, direct, resumed))
+    assert first["fingerprint"] != second["fingerprint"]
+    assert second["fingerprint"] == repeated["fingerprint"]
+    assert second["history"][0]["mean_loss"] == first["history"][0]["mean_loss"]
+    assert second["history"][1]["mean_loss"] != first["history"][1]["mean_loss"]
+    assert [h["training_scale"] for h in second["history"]] == ["gauge", "pooled_depth"]
+    torch.testing.assert_close(second["model"], repeated["model"], atol=0, rtol=0)
+    torch.testing.assert_close(
+        second["optimizer"], repeated["optimizer"], atol=0, rtol=0
+    )
+    pd.testing.assert_frame_equal(
+        pd.DataFrame(second["validation_history"]),
+        pd.DataFrame(repeated["validation_history"]),
+        check_exact=True,
+    )
+    original = json.loads((control / "study.json").read_text())
+    changed = json.loads((direct / "study.json").read_text())
+    assert changed["pooled_depth_after"] == 1
+    pooled_std = np.nanstd(
+        np.concatenate([s.observed_depth()[:, s.train].numpy() for s in studies])
+    )
+    for base, updated in zip(original["basins"], changed["basins"]):
+        assert base["gauge_scales_m3s"] == updated["gauge_scales_m3s"]
+        for g, s, p in zip(
+            updated["gauges"], updated["gauge_scales_m3s"], updated["pooled_scales_m3s"]
+        ):
+            assert p == pytest.approx(pooled_std * g["area_km2"] / 3.6)
+            for row in second["validation_history"]:
+                if row["location_id"] == g["location_id"]:
+                    assert row["normalized_mse"] == pytest.approx(
+                        (row["rmse_m3s"] / s) ** 2
+                    )
+
+
+@pytest.mark.parametrize("switch", [0, -1, True, 1.5])
+def test_invalid_depth_transition(studies, tmp_path, switch):
+    with pytest.raises(ValueError, match="positive epoch"):
+        train(studies, tmp_path / "invalid", epochs=1, pooled_depth_after=switch)
+    with pytest.raises(ValueError, match="multiple networks"):
+        train(studies[0], tmp_path / "invalid", epochs=1, pooled_depth_after=1)

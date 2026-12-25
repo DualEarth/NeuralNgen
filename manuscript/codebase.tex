@@ -1,0 +1,41 @@
+\clearpage
+\phase{Codebase}
+\section{NeuralNgen separates training from deployment}\label{sec:code}
+NeuralNgen is a Python implementation of distributed rainfall--runoff training for NextGen. Its distributed package fits one LSTM to observations at multiple points in one or more river networks. The package also exports a catchment model that a host can call once per hour through the Basic Model Interface. The training executable computes the runoff, channel flow and gradients in one process. A deployed catchment produces local runoff. The external router then transports that water through the river network.
+
+\subsection{A case binds inputs to a directed network}
+A case file names a GeoPackage, an outlet, two attribute mappings, hourly forcing and a table of gauge records. It specifies the first hour of training, validation and testing. Times preceding training initialize state. The ingestion code orders the upstream graph, associates each divide with one reach, and aligns all arrays by identifier and UTC hour. The \code{Domain} object holds the graph, terrain, meteorology and clock needed for inference. A \code{Study} adds observed discharge, gauge sections and the temporal partitions. Several gauges on a common path belong to one study. The regional trainer checks for overlapping identifiers between studies and requires aligned clocks through validation.
+
+\begin{blocktable}{code}{\topic{Modules follow the path of water and gradients.} File names refer to \code{src/neuralngen/distributed} unless a different directory is shown.}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.367\linewidth}X@{}}
+\toprule
+Module & Responsibility\\
+\midrule
+\code{fabric.py}, \code{attributes.py} & Trace upstream paths, read channel geometry and map the static predictors to model units.\\
+\code{forcings.py}, \code{data.py} & Align meteorology, load cases, assemble gauge masks and estimate scaling constants from training data.\\
+\code{models/ngenlstm.py} in the parent package, \code{owp.py} & Define the recurrent layer and readout, apply scaling and exchange weights and transformations with the OWP format.\\
+\code{routing.py}, \code{\_cuda.py}, \code{\_routing.cu} & Build the numerical mesh, advance and differentiate channel flow, and audit water balances.\\
+\code{training.py} & Coordinate basin states, losses, updates, validation, checkpoint recovery and model selection.\\
+\code{bmi.py}, \code{\_bmi\_state.py}, \code{deployment.py} & Expose a single catchment to the host, serialize its state, prepare realizations and route catchment outputs.\\
+\bottomrule
+\end{tabularx}
+\end{blocktable}
+
+\subsection{One optimizer serves separate basin simulations}
+The \code{DistributedLSTM} wrapper pairs the shared \code{OWPLSTM} object with a basin-specific \code{SaintVenant} solver. Its \code{StreamState} contains a recurrent pair and a channel state. Each recurrent tensor has shape \(1\times D_b\times126\). The channel state contains one depth and one velocity per cell. A simulation returns the local depth array, reach discharges, end state and hourly volume residuals. The training loop keeps states in the same order as the input cases. For multiple basin groups it accumulates gradients across groups before clipping and taking a single optimizer step.
+
+\clearpage
+\subsection{The GPU evaluates the channel model in both directions}
+For model fitting we used an NVIDIA GB10 and PyTorch 2.11.0 with CUDA 12.8 support. The LSTM uses single-precision parameters. The two-river fit allowed TF32 products within the recurrent layer. New GPU fits use full single precision for these products. A saved precision setting is restored on restart. The channel solver uses double precision. At the interface, local depths pass through host tensors and the area conversion to lateral discharge. These transfers preserve the computation graph. Independent CUDA streams allow concurrent channel calculations for separate rivers. The dispatcher starts a new group when adding another river would exceed eight networks or 4,096 cells. Each network remains intact.
+
+The CPU implementation supplies a reference for the CUDA solver. Before training, a simulation of two successive 2~s intervals starts from a depth of 0.5~m and a velocity of 0.1~\(\mathrm{m\,s^{-1}}\), with 0.02~\flow{} of lateral inflow per reach. It checks the step counts, routed fluxes, final states and derivatives. The run record stores the actual routing device. Validation runs the single-precision LSTM on the CPU and retains the GPU router. During training the forward calculation saves hourly states and accepted step counts. The reverse pass reconstructs the substeps of one hour at a time, working backward from the last hour and replaying the hydraulic clock. Memory for the detailed trajectory then depends on the substeps in an hour and the stored hourly boundaries.
+
+\subsection{A checkpoint and an export serve distinct purposes}
+The command \code{python -m neuralngen.distributed train} takes ordered case files followed by a run directory. The file \code{study.json} records the graph, gauge areas, scales, calendar, device and data signatures. The epoch checkpoint \code{latest.pt} stores parameters, optimizer moments, random number generator states, history and the best model to date. A restart checks the training signature and device choices before advancing to the next epoch. Each new epoch reconstructs its own initial state from weather.
+
+The selected export is identified by \code{best.json}. Its directory combines \code{config.yml}, neural weights, transformation constants, selection metadata and validation diagnostics. Prediction uses the selected export and the domain inputs. Test evaluation also reads observations. The \code{realization} command writes catchment configurations and forcing for a NextGen run. The \code{route} command reads the resulting catchment files and writes reach and outlet series.
+
+\subsection{Each BMI instance owns its recurrent memory}
+A \code{CatchmentBMI} instance holds an individual divide's area, elevation, slope, clock and recurrent state. Instances in one interpreter can share a read-only copy of the model. The host supplies precipitation in \rate{} and air temperature in kelvin, then calls \code{update} to advance 3,600~s. The instance exposes runoff depth in meters and local volumetric flow in \flow. The channel replay verifies the clock and the area conversion before routing. A continuous restart requires the BMI state of every divide and the channel state at the same boundary.
+
+\topic{Software availability.} The baseline training implementation is available in the \href{https://github.com/DualEarth/NeuralNgen/tree/13df8a9fa5541ae7fed1dcb2253f7d51f1dd2b66}{NeuralNgen source tree at revision \code{13df8a9}}. The preprocessing workflow used the \href{https://github.com/CIROH-UA/NGIAB_data_preprocess/tree/684e173}{NGIAB data preprocessor at \code{684e173}}. The deployment format follows the \href{https://github.com/NOAA-OWP/lstm/tree/9d21f2c}{OWP LSTM at \code{9d21f2c}}. The host experiment used \href{https://github.com/NOAA-OWP/ngen/tree/8ccd19b}{NextGen at \code{8ccd19b}}.

@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-25",
+  "run": "runs/owp_snow_distributed",
+  "lumped": "runs/owp_snow_lumped_20261222-142723-192149",
+  "run_signature": "6df3640883d872e360144779386ca708fd3575751bfc5657240ab28dd6c8d002",
+  "selected_model_sha256": "72b47e8ef638b45c502198155312b4e7576c988f894bf7b7382965d99bcb83ac",
+  "selected_epoch": 3,
+  "final_epoch": 30,
+  "inputs_verified": 207,
+  "outputs_verified": 28,
+  "recomputed_against_raw": 104,
+  "paired_hours": 988968,
+  "max_abs_nse_difference": 7.105427357601002e-15,
+  "max_abs_bias_difference_percentage_points": 1.1368683772161603e-13,
+  "decision_disagreements": 0,
+  "replay_validation_stations": 82,
+  "max_abs_validation_rmse_diff_m3s": 1.4210854715202e-14,
+  "max_abs_e03_validation_hourly_error_m3s": 1.307398633798585e-12,
+  "supplemental_epoch30_crosschecks": {
+    "02350900": {
+      "max_abs_boundary_discrepancy": 1.1102230246251565e-14,
+      "max_sum_absolute_storage_difference_m3": 2.6002346942277654e-08,
+      "validation_rmse_error": 1.0658141036401503e-14,
+      "gpu_overlap_hours": 11928,
+      "max_abs_gpu_flow_difference_m3s": 3.751665644813329e-12
+    },
+    "02361000": {
+      "max_abs_boundary_discrepancy": 4.6629367034256575e-15,
+      "max_sum_absolute_storage_difference_m3": 5.48389067489552e-09,
+      "validation_rmse_error": -7.105427357601002e-15,
+      "gpu_overlap_hours": 11928,
+      "max_abs_gpu_flow_difference_m3s": 1.9326762412674725e-12
+    }
+  },
+  "report_files_sha256": {
+    "owp_snow_report.pdf": "f60fa8d614af0250170bd99ce4985f84c0ab10c9696ec28e719ae4a62dacf43f",
+    "owp_snow_results.xlsx": "84c51b7c85e87919dc22addbf4ba6701155b1f409349e32ec5ba1667902cbfa3",
+    "verification/owp_snow/source.csv": "35f2c0499ceafaed71686a01cd75ea6d2b59c7eef0a6f5487e697047b60cbbd5",
+    "verification/owp_snow/unseen.csv": "4ec638a16f911bee05dd4ce9998881dd691f4a46f3c08cd2dc49dffdc3f341fd",
+    "verification/owp_snow/epochs.csv": "d4360f93005743542b660102a095982f3e3870ea4a52d87f741d55504e7bc5f7",
+    "verification/owp_snow/runoff.csv": "df75ebe1c26593d5134b3285beb19bb941c3a3d531c29e62ff116586172e7baa"
+  }
+}

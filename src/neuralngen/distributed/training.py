@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import time
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
@@ -248,12 +249,23 @@ def _fine_tune_parent(config, study):
 class _Region:
     """Independent routing graphs sharing one LSTM and one optimization clock."""
 
-    def __init__(self, studies, device="cpu", *, fine_tune=None):
+    def __init__(
+        self, studies, device="cpu", *, fine_tune=None, pooled_depth_after=None
+    ):
         self.studies = tuple(studies)
         if not self.studies:
             raise ValueError("Supply at least one training basin")
         if fine_tune is not None and len(self.studies) != 1:
             raise ValueError("Fine-tuning requires one study with its gauges")
+        if pooled_depth_after is not None and (
+            type(pooled_depth_after) is not int
+            or pooled_depth_after < 1
+            or len(self.studies) < 2
+        ):
+            raise ValueError(
+                "Pooled depth transition requires multiple networks and a positive epoch"
+            )
+        self.pooled_depth_after = pooled_depth_after
         self.first = self.studies[0]
         self._validate()
         self.fine_tune = None
@@ -299,6 +311,16 @@ class _Region:
             self.signature = hashlib.sha256(
                 (self.signature + recipe).encode("utf8")
             ).hexdigest()
+
+        if self.pooled_depth_after is not None:
+            # A changed loss schedule must never resume a different optimizer history.
+            key = f"{self.signature}:pooled_depth_after:{self.pooled_depth_after}"
+            self.signature = hashlib.sha256(key.encode()).hexdigest()
+
+    def pooled_scales(self):
+        """Convert one standard deviation of regional training depth to gauge flows."""
+        std = self.local.output_std.cpu()
+        return tuple(s._gauge_areas() * std / 3.6 for s in self.studies)
 
     def prepare_routing(self, required=None):
         """Keep every basin on the same hydraulic backend across a restart."""
@@ -419,13 +441,19 @@ class _Region:
                     "courant": channel.courant,
                 }
             )
+        if self.pooled_depth_after is not None:
+            for part, scale in zip(parts, self.pooled_scales()):
+                part["pooled_scales_m3s"] = scale.tolist()
+            return {"basins": parts, "pooled_depth_after": self.pooled_depth_after}
         return parts[0] if len(parts) == 1 else {"basins": parts}
 
 
-def train_epoch(region, optimizer):
+def train_epoch(region, optimizer, *, pooled_depth=False):
     """Accumulate over basins before each step, retaining only detached states."""
     studies = region.studies
     systems = region.systems
+    # Keep the validation normalization fixed throughout the experiment.
+    scales = region.pooled_scales() if pooled_depth else region.scales
     period = region.first.train
     domains = [s.domain for s in studies]
     groups = list(_groups(systems))
@@ -460,7 +488,7 @@ def train_epoch(region, optimizer):
                 dry_windows += int(not output.local_mm_h.detach().any())
                 p = s.gauge_discharge(output.discharge_m3s)
                 contribution = _loss_contribution(
-                    p, y, region.scales[i][:, None], region.counts[i]
+                    p, y, scales[i][:, None], region.counts[i]
                 )
                 # Each gauge has the same weight over the full training record.
                 loss = len(windows) * contribution * (len(s.gauges) / region.gauges)
@@ -764,11 +792,14 @@ def train(
     resume=False,
     device="cpu",
     fine_tune=None,
+    pooled_depth_after=None,
 ):
     """Fit a shared model, optionally adapting a selected local OWP config.
 
     Re-supply the same parent when resuming a fine-tune. Its frozen validation
     score is eligible for selection as epoch zero before any Adam updates.
+    The coastal experiment can use a common residual depth scale after a
+    specified epoch. Selection always uses the original gauge scales.
     """
     if type(epochs) is not int or epochs < 1:
         raise ValueError("Expected positive epochs")
@@ -791,7 +822,10 @@ def train(
             with torch.cuda.device(device):
                 torch.cuda.manual_seed(SEED)
         region = _Region(
-            (study,) if isinstance(study, Study) else study, device, fine_tune=fine_tune
+            (study,) if isinstance(study, Study) else study,
+            device,
+            fine_tune=fine_tune,
+            pooled_depth_after=pooled_depth_after,
         )
         return _fit(region, Path(run_dir), epochs, resume)
 
@@ -808,6 +842,32 @@ def _training_state(region, optimizer):
     if region.device.type == "cuda":
         state["cuda_rng"] = torch.cuda.get_rng_state(region.device)
     return state
+
+
+@contextmanager
+def _recurrent_precision(checkpoint):
+    """Use full FP32 for new GPU fits and preserve the caller's backend policy.
+
+    Earlier checkpoints inherited their process settings. Keep that behavior on
+    restart instead of changing the arithmetic midway through a fit.
+    """
+    mode = checkpoint.get("cudnn_rnn_precision")
+    if mode is None:
+        yield
+        return
+    if mode != "ieee":
+        raise ValueError("Unsupported recurrent precision in training checkpoint")
+    backend = torch.backends.cudnn
+    if hasattr(backend, "rnn") and hasattr(backend.rnn, "fp32_precision"):
+        obj, flag, value = backend.rnn, "fp32_precision", mode
+    else:  # PyTorch versions predating operator-specific precision settings.
+        obj, flag, value = backend, "allow_tf32", False
+    previous = getattr(obj, flag)
+    try:
+        setattr(obj, flag, value)
+        yield
+    finally:
+        setattr(obj, flag, previous)
 
 
 def _fit(region, run, epochs, resume):
@@ -846,11 +906,15 @@ def _fit(region, run, epochs, resume):
         compiled = _prepare_channels(
             region.systems, study.train.stop - study.train.start >= 2 * CHUNK_HOURS
         )
+        precision = (
+            {"cudnn_rnn_precision": "ieee"} if region.device.type == "cuda" else {}
+        )
         run.mkdir(parents=True, exist_ok=False)
         _write_json(
             run / "study.json",
             {
                 **region.metadata(),
+                **precision,
                 **({"fine_tune": region.fine_tune} if region.fine_tune else {}),
                 "seed": SEED,
                 "device": str(region.device),
@@ -873,6 +937,7 @@ def _fit(region, run, epochs, resume):
             },
         )
         ck = {
+            **precision,
             "epoch": 0,
             "compiled": compiled[0] if len(compiled) == 1 else compiled,
             **_training_state(region, optimizer),
@@ -909,12 +974,17 @@ def _fit(region, run, epochs, resume):
             lr = factor * (0.001 if epoch <= 2 else (0.0008 if epoch <= 4 else 0.0005))
             for group in optimizer.param_groups:
                 group["lr"] = lr
-            stats = train_epoch(region, optimizer)
+            with _recurrent_precision(ck):
+                switch = region.pooled_depth_after
+                pooled = switch is not None and epoch > switch
+                stats = train_epoch(region, optimizer, pooled_depth=pooled)
+                if switch is not None:
+                    stats["training_scale"] = "pooled_depth" if pooled else "gauge"
         evaluation = region.validation()
         usable = evaluation.metrics[evaluation.metrics.status == "ok"]
         if usable.empty:
             raise ValueError("No variable validation observations for model selection")
-        # Keep a single selection criterion consistent with the training loss.
+        # Compare every epoch on the same gauge-normalized objective.
         # Constant observations have a defined residual even when NSE is undefined.
         validation_loss = float(evaluation.metrics.normalized_mse.mean())
         if not math.isfinite(validation_loss):

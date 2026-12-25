@@ -1,0 +1,3 @@
+gauge,name,outlet,divides,area_km2,reported_mi2,terminal,reason
+11136600,Santa Barbara Canyon Creek near Ventucopa,nex-3327229,14,109.522350,41.2,wb-3327228,No gauge crosswalk in the national fabric. The station lies in the divide of the nearest reach entering this nexus.
+11113500,Santa Paula Creek near Santa Paula,wb-3325637,12,103.614750,38.4,wb-3325637,The crosswalk points to a tributary at the next junction. The USGS point lies within the main stem divide immediately downstream from nex-3325637.

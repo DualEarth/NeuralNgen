@@ -14,7 +14,10 @@ import numpy as np
 import pandas as pd
 
 DATA = Path("/data/ngen/carmel")
-SITES = {"nex-3326496": ("Robles Del Rio", "11143200"), "wb-3326500": ("Near Carmel", "11143250")}
+SITES = {
+    "nex-3326496": ("Robles Del Rio", "11143200"),
+    "wb-3326500": ("Near Carmel", "11143250"),
+}
 START, END = pd.Timestamp("2023-10-01"), pd.Timestamp("2024-06-01")
 EVENT = pd.Timestamp("2024-02-03"), pd.Timestamp("2024-02-08")
 MILLION_M3 = 3600 / 1e6  # Convert hourly mean flow in m³/s to million m³.
@@ -27,7 +30,8 @@ def read_cases(root, data_dir=DATA):
     study = json.loads((run / "study.json").read_text())
     best = json.loads((run / "best.json").read_text())
     if (
-        study["case_signature"] != "2cbb6586a9aa39cc8c7398866f035bd61f8d1773e39c1b8c203c5c97c386bbd2"
+        study["case_signature"]
+        != "2cbb6586a9aa39cc8c7398866f035bd61f8d1773e39c1b8c203c5c97c386bbd2"
         or best["epoch"] != 1
         or pd.Timestamp(study["test_start"]) != START
         or pd.Timestamp(study["train_start"]) != pd.Timestamp("2018-10-01")
@@ -35,8 +39,12 @@ def read_cases(root, data_dir=DATA):
     ):
         raise ValueError("Expected the original Carmel epoch 1 trial and test dates")
     observations = pd.read_csv(data_dir / "observations.csv")
-    observations["time"] = pd.to_datetime(observations.time, utc=True).dt.tz_localize(None)
-    obs = observations.pivot(index="time", columns="location_id", values="discharge_m3s")
+    observations["time"] = pd.to_datetime(observations.time, utc=True).dt.tz_localize(
+        None
+    )
+    obs = observations.pivot(
+        index="time", columns="location_id", values="discharge_m3s"
+    )
     train = obs.loc[
         (obs.index >= pd.Timestamp(study["train_start"]))
         & (obs.index < pd.Timestamp(study["validation_start"]))
@@ -45,11 +53,17 @@ def read_cases(root, data_dir=DATA):
     climatology = train.groupby(train.index.month).mean()
     clock = pd.date_range(START, END, freq="h", inclusive="left")
     frames = {}
-    if set(obs.columns) != set(SITES) or not obs.index[obs.index >= START].equals(clock):
+    if set(obs.columns) != set(SITES) or not obs.index[obs.index >= START].equals(
+        clock
+    ):
         raise ValueError("Unexpected stations or observation clock")
     for site in SITES:
         frames[site] = pd.DataFrame(
-            {"observed": obs.loc[clock, site], "monthly": clock.month.map(climatology[site])}, index=clock
+            {
+                "observed": obs.loc[clock, site],
+                "monthly": clock.month.map(climatology[site]),
+            },
+            index=clock,
         )
     for name, folder in [("regional", "test-parent"), ("selected", "test-selected")]:
         rows = pd.read_csv(run / folder / "predictions.csv", parse_dates=["time"])
@@ -60,14 +74,20 @@ def read_cases(root, data_dir=DATA):
         for site, frame in frames.items():
             part = data.loc[site]
             np.testing.assert_allclose(
-                frame.observed, part.observed_m3s, rtol=1e-12, atol=1e-12, equal_nan=True
+                frame.observed,
+                part.observed_m3s,
+                rtol=1e-12,
+                atol=1e-12,
+                equal_nan=True,
             )
             frame[name] = part.predicted_m3s
     for f in frames.values():
         if not np.isfinite(f[list(MODELS)]).all().all() or np.isinf(f.observed).any():
             raise ValueError("Nonfinite predictions or invalid observations")
         if (f[["regional", "selected", "observed"]] <= 0).any().any():
-            raise ValueError("The logarithmic figures require strictly positive measured and simulated flow")
+            raise ValueError(
+                "The logarithmic figures require strictly positive measured and simulated flow"
+            )
     return frames
 
 
@@ -75,45 +95,53 @@ def scores(data, model):
     """All terms use the same pairs. Recompute the observed mean for every subset."""
     pairs = data[["observed", model]].dropna(subset=["observed"])
     obs, pred = pairs.to_numpy().T
-    if not len(pairs) or not np.isfinite(pred).all() or obs.std() == 0 or obs.mean() <= 0:
+    if (
+        not len(pairs)
+        or not np.isfinite(pred).all()
+        or obs.std() == 0
+        or obs.mean() <= 0
+    ):
         raise ValueError("Need variable observed flow and complete predictions")
     error = pred - obs
     r = np.corrcoef(obs, pred)[0, 1] if pred.std() > 0 else np.nan
     alpha, beta = pred.std() / obs.std(), pred.mean() / obs.mean()
-    return dict(
-        hours=len(obs),
-        nse=1 - np.mean(error**2) / obs.var(),
-        rmse_m3s=np.sqrt(np.mean(error**2)),
-        mae_m3s=np.abs(error).mean(),
-        correlation=r,
-        sd_ratio=alpha,
-        kge=1 - np.linalg.norm([r - 1, alpha - 1, beta - 1]),
-        bias_pct=100 * (beta - 1),
-        under_pct=100 * np.mean(error < 0),
-        observed_million_m3=obs.sum() * MILLION_M3,
-        modeled_million_m3=pred.sum() * MILLION_M3,
-        observed_median_m3s=np.median(obs),
-        modeled_median_m3s=np.median(pred),
-    )
+    return {
+        "hours": len(obs),
+        "nse": 1 - np.mean(error**2) / obs.var(),
+        "rmse_m3s": np.sqrt(np.mean(error**2)),
+        "mae_m3s": np.abs(error).mean(),
+        "correlation": r,
+        "sd_ratio": alpha,
+        "kge": 1 - np.linalg.norm([r - 1, alpha - 1, beta - 1]),
+        "bias_pct": 100 * (beta - 1),
+        "under_pct": 100 * np.mean(error < 0),
+        "observed_million_m3": obs.sum() * MILLION_M3,
+        "modeled_million_m3": pred.sum() * MILLION_M3,
+        "observed_median_m3s": np.median(obs),
+        "modeled_median_m3s": np.median(pred),
+    }
 
 
 def peak(event, model):
     """Only time complete events with a unique peak in each series."""
     key = event[["observed", model]]
-    if not key.index.equals(pd.date_range(*EVENT, freq="h", inclusive="left")) or key.isna().any().any():
+    if (
+        not key.index.equals(pd.date_range(*EVENT, freq="h", inclusive="left"))
+        or key.isna().any().any()
+    ):
         raise ValueError("Incomplete event record")
     if not key.eq(key.max()).sum().eq(1).all():
         raise ValueError("Ambiguous peak timing")
     ot, pt = key.idxmax()
     o, p = key.max()
-    return dict(
-        observed_utc=ot,
-        modeled_utc=pt,
-        observed_m3s=o,
-        modeled_m3s=p,
-        lag_hours=(pt - ot) / pd.Timedelta(hours=1),
-        peak_bias_pct=100 * (p / o - 1),
-    )
+    return {
+        "observed_utc": ot,
+        "modeled_utc": pt,
+        "observed_m3s": o,
+        "modeled_m3s": p,
+        "lag_hours": (pt - ot) / pd.Timedelta(hours=1),
+        "peak_bias_pct": 100 * (p / o - 1),
+    }
 
 
 def diagnostics(frames):
@@ -131,7 +159,9 @@ def diagnostics(frames):
         }
         for span, part in sets.items():
             for model in MODELS:
-                rows.append(dict(gauge=gauge, period=span, model=model, **scores(part, model)))
+                rows.append(
+                    dict(gauge=gauge, period=span, model=model, **scores(part, model))
+                )
         for model in ("regional", "selected"):
             peaks.append(dict(gauge=gauge, model=model, **peak(f.loc[event], model)))
         for month, m in f.groupby(pd.Grouper(freq="MS")):
@@ -142,7 +172,10 @@ def diagnostics(frames):
                     month=month.strftime("%Y-%m"),
                     hours=len(m),
                     valid=len(paired),
-                    **{f"{k}_million_m3": v for k, v in (paired.sum(min_count=1) * MILLION_M3).items()},
+                    **{
+                        f"{k}_million_m3": v
+                        for k, v in (paired.sum(min_count=1) * MILLION_M3).items()
+                    },
                 )
             )
     return (
@@ -165,28 +198,34 @@ def sensitivity(frames):
             rest = f.loc[~remove]
             model = scores(rest, "selected")
             rows.append(
-                dict(
-                    gauge=SITES[site][1],
-                    days_removed=days,
-                    start_utc=start,
-                    end_exclusive_utc=end,
-                    remaining_hours=model["hours"],
-                    removed_pct_squared_deviations=100 * deviations[remove].sum() / deviations.sum(),
-                    nse_selected=model["nse"],
-                    nse_monthly=scores(rest, "monthly")["nse"],
-                )
+                {
+                    "gauge": SITES[site][1],
+                    "days_removed": days,
+                    "start_utc": start,
+                    "end_exclusive_utc": end,
+                    "remaining_hours": model["hours"],
+                    "removed_pct_squared_deviations": 100
+                    * deviations[remove].sum()
+                    / deviations.sum(),
+                    "nse_selected": model["nse"],
+                    "nse_monthly": scores(rest, "monthly")["nse"],
+                }
             )
     return pd.DataFrame(rows)
 
 
 def verify_scores(root, summary):
     for model, folder in [("regional", "test-parent"), ("selected", "test-selected")]:
-        saved = pd.read_csv(root / "fit" / folder / "metrics.csv").set_index("location_id")
+        saved = pd.read_csv(root / "fit" / folder / "metrics.csv").set_index(
+            "location_id"
+        )
         for site, (_, gauge) in SITES.items():
             result = summary.loc[(gauge, "test", model)]
             np.testing.assert_allclose(
                 result[["hours", "nse", "rmse_m3s", "bias_pct"]].to_numpy(float),
-                saved.loc[site, ["valid", "nse", "rmse_m3s", "volume_bias_pct"]].to_numpy(float),
+                saved.loc[
+                    site, ["valid", "nse", "rmse_m3s", "volume_bias_pct"]
+                ].to_numpy(float),
                 atol=1e-10,
                 rtol=1e-10,
             )
@@ -199,32 +238,44 @@ def local_totals(root, frames):
         divides = pd.read_csv(root / "fit" / folder / "divides.csv").set_index(
             "divide_id", verify_integrity=True
         )
-        if len(divides) != 75 or not divides.hours.eq((END - START) / pd.Timedelta(hours=1)).all():
+        if (
+            len(divides) != 75
+            or not divides.hours.eq((END - START) / pd.Timedelta(hours=1)).all()
+        ):
             raise ValueError("Expected all 75 divides for the full test period")
-        np.testing.assert_allclose(divides.local_runoff_m3, divides.local_runoff_mm * divides.area_km2 * 1000)
+        np.testing.assert_allclose(
+            divides.local_runoff_m3, divides.local_runoff_mm * divides.area_km2 * 1000
+        )
         for site, f in frames.items():
-            d = divides if site == "wb-3326500" else divides[divides.first_downstream_gauge == site]
+            d = (
+                divides
+                if site == "wb-3326500"
+                else divides[divides.first_downstream_gauge == site]
+            )
             if len(d) != (75 if site == "wb-3326500" else 61):
                 raise ValueError(f"Unexpected contributing divides at {site}")
             area = d.area_km2.sum()
             rows.append(
-                dict(
-                    gauge=SITES[site][1],
-                    model=model,
-                    divides=len(d),
-                    area_km2=area,
-                    precipitation_mm=np.average(d.precipitation_mm, weights=d.area_km2),
-                    runoff_mm=np.average(d.local_runoff_mm, weights=d.area_km2),
-                    generated_million_m3=d.local_runoff_m3.sum() / 1e6,
-                    routed_million_m3=f[model].sum() * MILLION_M3,
-                )
+                {
+                    "gauge": SITES[site][1],
+                    "model": model,
+                    "divides": len(d),
+                    "area_km2": area,
+                    "precipitation_mm": np.average(
+                        d.precipitation_mm, weights=d.area_km2
+                    ),
+                    "runoff_mm": np.average(d.local_runoff_mm, weights=d.area_km2),
+                    "generated_million_m3": d.local_runoff_m3.sum() / 1e6,
+                    "routed_million_m3": f[model].sum() * MILLION_M3,
+                }
             )
         if model == "regional":
             parent = divides
         else:
             parent = parent.loc[divides.index]
             np.testing.assert_allclose(
-                parent[["precipitation_mm", "area_km2"]], divides[["precipitation_mm", "area_km2"]]
+                parent[["precipitation_mm", "area_km2"]],
+                divides[["precipitation_mm", "area_km2"]],
             )
             divides["regional_mm"] = parent.local_runoff_mm
     return pd.DataFrame(rows).set_index(["gauge", "model"]), divides
@@ -242,7 +293,14 @@ LINE = {
 
 def page(number, subject, title, subtitle):
     fig = plt.figure(figsize=(12, 7.6), facecolor="white")
-    fig.text(0.056, 0.938, "CARMEL RIVER     /     " + subject.upper(), size=10, weight="bold", color=OBS)
+    fig.text(
+        0.056,
+        0.938,
+        "CARMEL RIVER     /     " + subject.upper(),
+        size=10,
+        weight="bold",
+        color=OBS,
+    )
     fig.text(
         0.945,
         0.938,
@@ -273,7 +331,10 @@ def axes(fig, rect):
 
 
 def legend(fig):
-    handles = [plt.Line2D([0], [0], color=c, lw=2.2, ls=ls, label=name) for c, ls, name in LINE.values()]
+    handles = [
+        plt.Line2D([0], [0], color=c, lw=2.2, ls=ls, label=name)
+        for c, ls, name in LINE.values()
+    ]
     fig.legend(
         handles=handles,
         loc="center left",
@@ -289,7 +350,7 @@ def legend(fig):
 
 
 def traces(fig, frames, summary, peaks, storm):
-    import matplotlib.dates as dates
+    from matplotlib import dates
 
     legend(fig)
     fig.text(
@@ -305,7 +366,14 @@ def traces(fig, frames, summary, peaks, storm):
         name, gauge = SITES[site]
         y = bottom + 0.225
         ax = axes(fig, [0.093, bottom, 0.625, 0.224])
-        ax.set_title(f"{name}   ·   USGS {gauge}", loc="left", fontsize=11.5, weight="bold", pad=9, color=INK)
+        ax.set_title(
+            f"{name}   ·   USGS {gauge}",
+            loc="left",
+            fontsize=11.5,
+            weight="bold",
+            pad=9,
+            color=INK,
+        )
         if storm:
             f = data.loc[(data.index >= EVENT[0]) & (data.index < EVENT[1])]
             ax.set_xlim(*EVENT)
@@ -325,13 +393,25 @@ def traces(fig, frames, summary, peaks, storm):
             ax.axvspan(*EVENT, color="#E5ECEF", zorder=0)
         for key in ("regional", "observed", "selected"):
             color, style, _ = LINE[key]
-            width = (1.5 if storm else 0.85) if key == "regional" else (2.1 if storm else 1.15)
+            width = (
+                (1.5 if storm else 0.85)
+                if key == "regional"
+                else (2.1 if storm else 1.15)
+            )
             ax.plot(f.index, f[key], color=color, ls=style, lw=width)
             if storm and key != "regional":
                 t = f[key].idxmax()
-                ax.scatter(t, f.at[t, key], s=59, color=color, edgecolors="white", linewidth=1.15, zorder=4)
+                ax.scatter(
+                    t,
+                    f.at[t, key],
+                    s=59,
+                    color=color,
+                    edgecolors="white",
+                    linewidth=1.15,
+                    zorder=4,
+                )
                 ax.annotate(
-                    f"{f.at[t,key]:.1f}",
+                    f"{f.at[t, key]:.1f}",
                     (t, f.at[t, key]),
                     xytext=(18, 0) if key == "observed" else (13, -21),
                     textcoords="offset points",
@@ -339,13 +419,20 @@ def traces(fig, frames, summary, peaks, storm):
                     weight="bold",
                     size=10,
                     color=color,
-                    bbox=dict(boxstyle="round,pad=.14", fc="white", ec="none", alpha=0.9),
+                    bbox={
+                        "boxstyle": "round,pad=.14",
+                        "fc": "white",
+                        "ec": "none",
+                        "alpha": 0.9,
+                    },
                 )
         fig.add_artist(plt.Line2D([0.746, 0.746], [bottom, y], lw=0.8, color=RULE))
         x = 0.767
         if storm:
             p = peaks.loc[(gauge, "selected")]
-            main = f"{abs(p.lag_hours):.0f} hours " + ("early" if p.lag_hours < 0 else "late")
+            main = f"{abs(p.lag_hours):.0f} hours " + (
+                "early" if p.lag_hours < 0 else "late"
+            )
             metrics = [
                 ("USGS peak", p.observed_utc.strftime("%b %d, %H:%M")),
                 ("Model peak", p.modeled_utc.strftime("%b %d, %H:%M")),
@@ -353,7 +440,7 @@ def traces(fig, frames, summary, peaks, storm):
             ]
         else:
             s = summary.loc[(gauge, "test", "selected")]
-            main = f"{s.modeled_million_m3/s.observed_million_m3:.0%} of USGS volume"
+            main = f"{s.modeled_million_m3 / s.observed_million_m3:.0%} of USGS volume"
             metrics = [
                 ("Hourly NSE", f"{s.nse:.3f}"),
                 ("Correlation", f"{s.correlation:.3f}"),
@@ -362,7 +449,15 @@ def traces(fig, frames, summary, peaks, storm):
         fig.text(x, y - 0.037, main, color=FIT, size=13, weight="bold")
         for j, (label, value) in enumerate(metrics):
             fig.text(x, y - 0.097 - j * 0.049, label, color=MUTED, size=9.7)
-            fig.text(0.945, y - 0.097 - j * 0.049, value, color=INK, size=9.7, ha="right", weight="bold")
+            fig.text(
+                0.945,
+                y - 0.097 - j * 0.049,
+                value,
+                color=INK,
+                size=9.7,
+                ha="right",
+                weight="bold",
+            )
 
 
 def overview(frames, summary, peaks):
@@ -392,7 +487,8 @@ def flood(frames, summary, peaks):
         fig,
         "Excluding these five days, hourly NSE falls to "
         + " upstream and ".join(
-            f"{summary.loc[(g,'outside_feb_3_7','selected'),'nse']:.3f}" for _, g in SITES.values()
+            f"{summary.loc[(g, 'outside_feb_3_7', 'selected'), 'nse']:.3f}"
+            for _, g in SITES.values()
         )
         + " downstream. Each score uses the remaining hours’ mean.",
     )
@@ -411,8 +507,22 @@ def duration(frames, months):
         name, gauge = SITES[site]
         a = axes(fig, [0.092, bottom, 0.334, 0.215])
         b = axes(fig, [0.56, bottom, 0.38, 0.215])
-        a.set_title(f"{name}   ·   Flow duration", loc="left", color=INK, size=11.5, weight="bold", pad=9)
-        b.set_title(f"{name}   ·   Monthly volume", loc="left", color=INK, size=11.5, weight="bold", pad=9)
+        a.set_title(
+            f"{name}   ·   Flow duration",
+            loc="left",
+            color=INK,
+            size=11.5,
+            weight="bold",
+            pad=9,
+        )
+        b.set_title(
+            f"{name}   ·   Monthly volume",
+            loc="left",
+            color=INK,
+            size=11.5,
+            weight="bold",
+            pad=9,
+        )
         valid = f.dropna(subset=["observed"])
         exceed = 100 * np.arange(1, len(valid) + 1) / (len(valid) + 1)
         for key, (c, style, _) in LINE.items():
@@ -456,19 +566,28 @@ def duration(frames, months):
 
 def spatial(root, divides, local, summary):
     import geopandas as gpd
-    from matplotlib.colors import BoundaryNorm, ListedColormap
     from matplotlib.cm import ScalarMappable
+    from matplotlib.colors import BoundaryNorm, ListedColormap
 
     file = root / "inputs/carmel.gpkg"
     polygons = (
-        gpd.read_file(file, layer="divides").to_crs(32610).set_index("divide_id", verify_integrity=True)
+        gpd.read_file(file, layer="divides")
+        .to_crs(32610)
+        .set_index("divide_id", verify_integrity=True)
     )
     if set(polygons.index) != set(divides.index):
         raise ValueError("The mapped catchments differ from the modeled catchments")
     polygons = polygons.join(divides)
     reaches = gpd.read_file(file, layer="flowpaths").to_crs(32610)
-    river = reaches[reaches.mainstem == reaches.loc[reaches.id == "wb-3326500", "mainstem"].item()]
-    nodes = gpd.read_file(file, layer="nexus").to_crs(32610).drop_duplicates("id").set_index("id")
+    river = reaches[
+        reaches.mainstem == reaches.loc[reaches.id == "wb-3326500", "mainstem"].item()
+    ]
+    nodes = (
+        gpd.read_file(file, layer="nexus")
+        .to_crs(32610)
+        .drop_duplicates("id")
+        .set_index("id")
+    )
     fig = page(
         4,
         "Catchment runoff",
@@ -478,7 +597,16 @@ def spatial(root, divides, local, summary):
     rain = [500, 900, 1300, 1700, 2100, 2500, 2900]
     runoff = [0, 5, 20, 50, 100, 250, 500, 1000, 1500]
     blues = ["#ecf1fa", "#cbcde8", "#aaa5d6", "#8176b2", "#5a4795", "#382369"]
-    greens = ["#fff1c9", "#f9cd8c", "#e8ab67", "#c1c59b", "#84b5a6", "#469692", "#157079", "#074459"]
+    greens = [
+        "#fff1c9",
+        "#f9cd8c",
+        "#e8ab67",
+        "#c1c59b",
+        "#84b5a6",
+        "#469692",
+        "#157079",
+        "#074459",
+    ]
     xmin, ymin, xmax, ymax = polygons.total_bounds
     for i, (key, title) in enumerate(
         [
@@ -495,10 +623,22 @@ def spatial(root, divides, local, summary):
             raise ValueError("Carmel map scale does not cover the new data")
         cmap = ListedColormap(palette)
         norm = BoundaryNorm(levels, cmap.N)
-        fig.text(x + 0.143, 0.746, title, ha="center", color=INK, weight="bold", size=12)
+        fig.text(
+            x + 0.143, 0.746, title, ha="center", color=INK, weight="bold", size=12
+        )
         mean = np.average(values, weights=polygons.area_km2)
-        fig.text(x + 0.143, 0.703, f"{mean:,.0f} mm", ha="center", color=OBS, weight="bold", size=14)
-        polygons.plot(column=key, ax=ax, cmap=cmap, norm=norm, linewidth=0.45, edgecolor="white")
+        fig.text(
+            x + 0.143,
+            0.703,
+            f"{mean:,.0f} mm",
+            ha="center",
+            color=OBS,
+            weight="bold",
+            size=14,
+        )
+        polygons.plot(
+            column=key, ax=ax, cmap=cmap, norm=norm, linewidth=0.45, edgecolor="white"
+        )
         river.plot(ax=ax, color="white", linewidth=2.2)
         river.plot(ax=ax, color=INK, linewidth=0.92)
         for n, location in enumerate(["nex-3326496", "nex-3326501"], start=1):
@@ -512,17 +652,33 @@ def spatial(root, divides, local, summary):
                 ha="center",
                 va="center",
                 color="white",
-                bbox=dict(boxstyle="circle,pad=.34", fc=INK, ec="white", lw=0.8),
+                bbox={
+                    "boxstyle": "circle,pad=.34",
+                    "fc": INK,
+                    "ec": "white",
+                    "lw": 0.8,
+                },
             )
         if i == 0:
-            ax.plot([xmin + 1600, xmin + 11600], [ymin + 1350] * 2, color=INK, lw=1.7, solid_capstyle="butt")
+            ax.plot(
+                [xmin + 1600, xmin + 11600],
+                [ymin + 1350] * 2,
+                color=INK,
+                lw=1.7,
+                solid_capstyle="butt",
+            )
             ax.text(xmin + 6600, ymin + 2250, "10 km", ha="center", size=9, color=INK)
         ax.set_xlim(xmin - 1600, xmax + 800)
         ax.set_ylim(ymin - 1000, ymax + 4800)
         ax.set_axis_off()
         if i < 2:
             cax = fig.add_axes([x + 0.016, 0.292, 0.252 if i == 0 else 0.556, 0.018])
-            cb = fig.colorbar(ScalarMappable(norm, cmap), ticks=levels, cax=cax, orientation="horizontal")
+            cb = fig.colorbar(
+                ScalarMappable(norm, cmap),
+                ticks=levels,
+                cax=cax,
+                orientation="horizontal",
+            )
             cb.outline.set_visible(False)
             cb.ax.tick_params(length=0, pad=5, labelsize=8.8, colors=MUTED)
             cb.set_label(
@@ -583,12 +739,23 @@ def scorecard(summary):
     )
     cols = [0.367, 0.513, 0.66, 0.798, 0.935]
     fig.text(0.062, 0.652, "Model", weight="bold", color=MUTED, size=10.5)
-    for x, head in zip(cols, ["NSE", "NSE excl. flood", "RMSE (m³/s)", "MAE (m³/s)", "Volume bias"]):
+    for x, head in zip(
+        cols, ["NSE", "NSE excl. flood", "RMSE (m³/s)", "MAE (m³/s)", "Volume bias"]
+    ):
         fig.text(x, 0.652, head, ha="right", weight="bold", color=MUTED, size=10.5)
     for top, (name, gauge) in zip([0.594, 0.374], SITES.values()):
         n = summary.loc[(gauge, "test", "selected"), "hours"]
-        fig.add_artist(plt.Line2D([0.056, 0.945], [top + 0.038] * 2, lw=0.9, color=RULE))
-        fig.text(0.062, top, f"{name}   ·   {n:,} paired hours", size=11, color=OBS, weight="bold")
+        fig.add_artist(
+            plt.Line2D([0.056, 0.945], [top + 0.038] * 2, lw=0.9, color=RULE)
+        )
+        fig.text(
+            0.062,
+            top,
+            f"{name}   ·   {n:,} paired hours",
+            size=11,
+            color=OBS,
+            weight="bold",
+        )
         for i, (model, label) in enumerate(
             [
                 ("regional", "Regional LSTM"),
@@ -605,7 +772,11 @@ def scorecard(summary):
                 f"{s.mae_m3s:.2f}",
                 f"{s.bias_pct:+.1f}%",
             ]
-            style = dict(size=10.6, weight="bold" if i == 2 else "normal", color=FIT if i == 2 else INK)
+            style = {
+                "size": 10.6,
+                "weight": "bold" if i == 2 else "normal",
+                "color": FIT if i == 2 else INK,
+            }
             y = top - 0.046 * (i + 1)
             fig.text(0.062, y, label, **style)
             for x, value in zip(cols, row):
@@ -643,14 +814,27 @@ def main():
     summary, peaks, months = diagnostics(frames)
     verify_scores(root, summary)
     local, divides = local_totals(root, frames)
-    sensitivity(frames).to_csv(out / "sensitivity.csv", index=False, float_format="%.9g")
-    for name, table in [("scores", summary), ("peaks", peaks), ("monthly", months), ("runoff", local)]:
+    sensitivity(frames).to_csv(
+        out / "sensitivity.csv", index=False, float_format="%.9g"
+    )
+    for name, table in [
+        ("scores", summary),
+        ("peaks", peaks),
+        ("monthly", months),
+        ("runoff", local),
+    ]:
         table.to_csv(out / f"{name}.csv", index=name != "monthly", float_format="%.9g")
     plt.rcParams.update(
-        {"font.family": "DejaVu Sans", "pdf.fonttype": 42, "axes.labelsize": 10, "axes.unicode_minus": True}
+        {
+            "font.family": "DejaVu Sans",
+            "pdf.fonttype": 42,
+            "axes.labelsize": 10,
+            "axes.unicode_minus": True,
+        }
     )
     with PdfPages(
-        out / "carmel-quality.pdf", metadata={"Title": "Carmel River | Distributed LSTM evaluation"}
+        out / "carmel-quality.pdf",
+        metadata={"Title": "Carmel River | Distributed LSTM evaluation"},
     ) as pdf:
         cover = scorecard(summary)
         pdf.savefig(cover)

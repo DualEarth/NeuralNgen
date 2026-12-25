@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import csv
+import math
 import re
 from dataclasses import dataclass
+from itertools import combinations
 from operator import itemgetter
 from pathlib import Path
 
@@ -71,6 +73,27 @@ def _hourly(path, clock, *features):
     if not blocks:
         raise ValueError(f"No hourly records in {path}")
     return check_index(pd.concat(blocks), path)
+
+
+def match_branches(areas, target):
+    """Identify the unique set of complete tributaries matching the OWP footprint."""
+    if (
+        not areas
+        or len(areas) > 16
+        or any(not math.isfinite(a) or a <= 0 for a in areas.values())
+    ):
+        raise ValueError("Invalid or excessive number of incident branches")
+    matches = [
+        faces
+        for n in range(1, len(areas) + 1)
+        for faces in combinations(sorted(areas), n)
+        if math.isclose(
+            math.fsum(areas[f] for f in faces), target, rel_tol=1e-6, abs_tol=1e-6
+        )
+    ]
+    if len(matches) != 1:
+        raise ValueError(f"Expected one unique OWP area match, found {len(matches)}")
+    return matches[0]
 
 
 def _owp_area(data_dir, gauge):
@@ -150,6 +173,18 @@ class CamelsHourly:
                 'SELECT DISTINCT id, gage_nex_id, toid FROM "flowpath-attributes" WHERE gage = ?',
                 (self.gauge_id,),
             ).fetchall()
+            # A verified subset stores the original gauge link and the areas
+            # of *all* tributaries at the tagged nexus, including excluded ones.
+            branches = None
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='camels_branches'"
+            ).fetchone():
+                branches = dict(
+                    db.execute(
+                        "SELECT id, area_km2 FROM camels_branches WHERE toid=?",
+                        (outlet,),
+                    )
+                )
         terminals = {
             (reach, nexus, nexus)
             for reach, nexus, downstream in zip(
@@ -157,7 +192,20 @@ class CamelsHourly:
             )
             if downstream == -1
         }
-        if len(rows) != 1 or rows[0] not in terminals or outlet not in rows[0][:2]:
+        if branches is not None:
+            # In v2.2 the tagged reach can be a sibling at the same
+            # junction. Check the exact cut without moving the gauge.
+            linked = (
+                self.owp_area_km2 is not None
+                and len(rows) == 1
+                and rows[0][1:] == (outlet, outlet)
+                and rows[0][0] in branches
+                and set(match_branches(branches, self.owp_area_km2))
+                == {r for r, nx, _ in terminals if nx == outlet}
+            )
+        else:
+            linked = len(rows) == 1 and rows[0] in terminals and outlet in rows[0][:2]
+        if not linked:
             raise ValueError(
                 f"Cannot confirm {self.gauge_id} at outlet {outlet!r}. Fabric assignments: {rows}"
             )

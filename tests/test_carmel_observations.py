@@ -164,3 +164,38 @@ def test_cached_year_is_trimmed_to_exclusive_stop(adapter, tmp_path, monkeypatch
     source = report["sources"][0]
     assert source["selected_samples"] == 8
     assert source["response_samples"] == 9
+
+
+def test_dense_station_retries_short_intervals_and_reuses_cache(
+    adapter, tmp_path, monkeypatch
+):
+    """A station may switch to five-minute telemetry halfway through a year."""
+    start, stop = date(2023, 1, 1), date(2024, 1, 1)
+    requests = []
+
+    def download(url):
+        requests.append(url)
+        doc = _document("11111500")
+        if len(requests) == 1:
+            doc["links"] = [{"rel": "next"}]
+        else:
+            day = url.split("datetime=")[1][:10]
+            for feature, minute in zip(doc["features"], range(0, 40, 5)):
+                feature["properties"]["time"] = f"{day}T00:{minute:02d}:00Z"
+            extra = dict(doc["features"][0]["properties"], time=f"{day}T00:45:00Z")
+            doc["features"].append({"properties": extra})
+            doc["numberReturned"] += 1
+        return json.dumps(doc).encode()
+
+    monkeypatch.setattr(adapter, "_download", download)
+    (tmp_path / "raw_usgs").mkdir()
+    q, report = adapter._station(tmp_path, "11111500", start, stop)
+    assert len(requests) == 4
+    assert len(q) == 8760 and q.count() == 3
+    assert q.dropna().index.month.tolist() == [1, 5, 9]
+    assert (q.dropna() == (1 + 4 + 0 + 1) / 4 * adapter.CFS_TO_CMS).all()
+    assert len(report["sources"]) == 3
+    monkeypatch.setattr(adapter, "_download", lambda url: pytest.fail(url))
+    replay, metadata = adapter._station(tmp_path, "11111500", start, stop)
+    pd.testing.assert_series_equal(q, replay)
+    assert metadata == report

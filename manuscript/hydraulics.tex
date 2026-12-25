@@ -1,0 +1,67 @@
+\clearpage
+\phase{Hydraulic update}
+\appendix
+\section{The router advances volume and face velocity}\label{app:hydraulics}
+\subsection{Section geometry sets storage and friction}
+Index cells by \(i\). Each cell inherits the bottom width \(B\), bankfull depth \(Y\), bankfull top width \(T\), total floodplain width \(W_f\) and two Manning roughness coefficients \(n_m,n_f\) of its reach. We use \(H\) for depth and \(\Delta x_i\) for cell length. In the two study networks \(W_f>T\). The side slope is \(z=(T-B)/(2Y)\). Set \(b=\min(H,Y)\) and \(a=\pos{H-Y}\). The main channel and combined overbank areas and wetted perimeters are
+\begin{align}
+ A_m&=b(B+zb)+Ta, & P_m&=B+2b\sqrt{1+z^2},\\
+ A_f&=(W_f-T)a, & P_f&=W_f-T+2a .
+\end{align}
+The volume is \(V_i=A_i(H_i)\Delta x_i\), with \(A=A_m+A_f\). Parallel conveyance gives
+\begin{equation}
+ K=\sum_{p\in\{m,f\}}\frac{A_p}{n_p}\max(A_p/P_p,10^{-9})^{2/3},
+ \qquad C(H)=\left(\frac{A}{\max(K,10^{-24})}\right)^2 .
+\end{equation}
+The numerical floors here and below use SI units. To recover depth we invert the quadratic area function below bankfull and add excess area divided by \(W_f\) above bankfull.
+
+\subsection{The donor cell bounds the signed face flux}
+Let \(j=d(i)\) be the cell downstream of face \(i\) and \(U_i\) the set of faces entering cell \(i\) from upstream. At an outlet we use \(j=i\) for neighboring properties and omit the outlet from \(U_i\). The positive velocity direction follows the drainage network. Within a reach, define the neighboring area changes \(l=A_i-A_{i-1}\) and \(r=A_{i+1}-A_i\). The reconstruction increment \(m_i=lr/(l+r)\) when \(lr>0\), and zero otherwise. It is zero at both ends of each reach.
+
+For a substep of duration \(\delta\), set \(f_i=\pos{1-|u_i|\delta/\Delta x_i}\). Write \(\chi_{ij}=1\) for an interior face of the same reach and zero otherwise. The two candidate flux magnitudes are
+\begin{equation}
+ P_i=\pos{u_i}(A_i+f_i m_i),\qquad
+ R_i=\pos{-u_i}\big[A_i(H_j)-\chi_{ij} f_i m_j\big] .
+\end{equation}
+At a junction the reverse flux uses the local cross section at the downstream depth. The reverse flux is zero at a free outlet. The available water of each donor limits all simultaneous withdrawals,
+\begin{equation}
+ \alpha_i=\min\!\left(1,\frac{V_i}{\max\{\delta(P_i+\sum_{k\in U_i}R_k),10^{-24}\}}\right),
+ \quad p_i=\alpha_i P_i,\quad r_i=\alpha_j R_i,\quad Q_i=p_i-r_i .
+\end{equation}
+For \(s_i=q_{rt}/n_r\), with \(n_r\) cells in reach \(r\), the discrete volume balance is
+\begin{equation}\label{eq:finitevolume}
+ V'_i=\pos{V_i-\delta\left(p_i+\sum_{k\in U_i}r_k\right)}
+ +\delta\left(s_i+r_i+\sum_{k\in U_i}p_k\right).
+\end{equation}
+Each accepted intercell transfer appears once as a withdrawal and once as an addition. We calculate \(H_i'=A_i^{-1}(V'_i/\Delta x_i)\) before updating velocity.
+
+\clearpage
+\subsection{Momentum mixing uses the same water transfers}
+Face \(i\) shares the downstream cell with the other incoming faces. Its width fraction is \(w_i=B_i/\sum_{k\in U_j}B_k\), with \(w_i=0\) at a terminal face. To estimate the flux at the boundary of the staggered momentum volume, we use
+\begin{equation}
+ D_i=Q_i+\tfrac12 w_i\left(Q_j-\sum_{k\in U_j} Q_k\right).
+\end{equation}
+This gives the mean of the adjacent fluxes in a simple channel. Define the incoming water rate \(I_i\) and its advected momentum rate per unit density \(M_i\) as
+\begin{align}
+ I_i&=\sum_{k\in U_i}\pos{D_k}+\pos{-D_i}+\tfrac12(s_i+w_i s_j)
+       +\tfrac12\mathbf{1}_{U_i=\varnothing}p_i,\\
+ M_i&=\sum_{k\in U_i}\pos{D_k}u_k+\pos{-D_i}u_j .
+\end{align}
+The supply terms in \(I_i\) add water at zero streamwise velocity. The denominator in the following mixing step bounds the weight assigned to incoming water as a cell wets or drains,
+\begin{equation}
+ \bar u_i=u_i+\frac{M_i-I_i u_i}{\max\{(V'_i+w_iV'_j)/(2\delta),I_i,10^{-24}\}} .
+\end{equation}
+Let \(S_i^0\) denote bed slope and \(g_0=9.80665~\mathrm{m\,s^{-2}}\). The center spacing is \(d_i=(\Delta x_i+\Delta x_j)/2\) and the bed drop is \(\Delta z_i=(S_i^0\Delta x_i+S_j^0\Delta x_j)/2\). We set \(v_i=\bar u_i+\delta g_0(\Delta z_i+H'_i-H'_j)/d_i\). At a terminal face we replace \(v_i\) by its positive part. Choose donor depth \(H=H'_i\) for \(v_i\geq0\) and \(H=H'_j\) otherwise. Solving \(u'_i+\delta g_0 C_i(H)u'_i|u'_i|=v_i\) gives
+\begin{equation}
+ u'_i=\frac{2v_i}{1+\sqrt{1+4\delta g_0 C_i(H)|v_i|}} .
+\end{equation}
+We set \(u'_i=0\) for \(H\leq10^{-9}\)~m. For a fixed wet donor depth the derivative with respect to \(v_i\) is \((1+2\delta g_0 C_i(H)|u'_i|)^{-1}\). The reverse update also propagates the dependence of \(C_i\) on depth.
+
+\subsection{The hydraulic clock adapts within each forcing hour}
+At confluences a width factor shortens the effective propagation length. We use
+\begin{equation}
+ \kappa_i=\max\!\left(1,\sqrt{\frac{1+\sum_{k\in U_i}W_{f,k}/B_i}{8}}\right),\qquad
+ \lambda=\max_i\left[\frac{(|u_i|+\sqrt{g_0\max(H_i,H_j)})\max(\kappa_i,\kappa_j)}
+ {\min(\Delta x_i,\Delta x_j)}\right].
+\end{equation}
+The trial step in seconds is the minimum of 120, the remainder of the hour and \(0.4/\max(\lambda,10^{-12})\). After advancing, we accept the step if \(\delta\lambda_{\rm new}\leq0.4(1+10^{-10})\). Otherwise we retry from the original state with \(0.95(0.4)/\lambda_{\rm new}\). The solver limits a step to 24 attempts and an hour to 100,000 substeps. The reverse pass follows the accepted steps and active branches of the forward calculation.

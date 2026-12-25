@@ -1,0 +1,5 @@
+restart_after_epoch_1,perturb_test_data,updates,selected_epoch,validation_loss,model_equal,best_model_equal,optimizer_equal,rng_equal,fingerprint_equal,best_epoch_equal,best_loss_equal,validation_predictions_identical,validation_metrics_identical,validation_divides_identical
+False,False,6,2,4.408223107143775,True,True,True,True,True,True,True,True,True,True
+True,False,6,2,4.408223107143775,True,True,True,True,True,True,True,True,True,True
+False,True,6,2,4.408223107143775,True,True,True,True,True,True,True,True,True,True
+True,True,6,2,4.408223107143775,True,True,True,True,True,True,True,True,True,True
