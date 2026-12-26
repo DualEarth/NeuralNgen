@@ -199,3 +199,40 @@ def test_overlap_or_wrong_source_fails_before_inference(
     with pytest.raises(ValueError, match="Spatial overlap|study.json|UTC calendar"):
         holdout.verify(run, case, output, "cpu")
     assert not output.exists()
+
+
+def test_verify_rejects_a_valid_bundle_from_a_losing_epoch(holdout, inputs):
+    """The same source fingerprint is present on every candidate."""
+    run, case, output = inputs
+    metadata = holdout._json(run / "study.json")
+    metadata["epoch_exports"] = "all"
+    (run / "study.json").write_text(json.dumps(metadata))
+    best = holdout._json(run / "best.json")
+    config = run / best["config"]
+    model = OWPLSTM.from_owp(config)
+    selection = holdout._json(config.parent / "selection.json")
+    del selection["selection_sha256"]
+    selection["validation_loss"] = 0.7
+    selection["selection_sha256"] = model.selection_digest(selection)
+    (config.parent / "selection.json").write_text(json.dumps(selection))
+    best["validation_loss"] = 0.7
+    (run / "best.json").write_text(json.dumps(best))
+    history = [
+        {"epoch": 1, "validation_loss": 0.7},
+        {"epoch": 2, "validation_loss": 0.4},
+    ]
+    pd.DataFrame(history).to_csv(run / "history.csv", index=False)
+    torch.save(
+        {
+            "epoch": 2,
+            "history": history,
+            "fingerprint": metadata["fingerprint"],
+            "best_epoch": 2,
+            "best_loss": 0.4,
+            "best_model": model.state_dict(),
+        },
+        run / "latest.pt",
+    )
+    with pytest.raises(ValueError, match="best validation"):
+        holdout.verify(run, case, output, "cpu")
+    assert not output.exists()

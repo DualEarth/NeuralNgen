@@ -1,0 +1,9 @@
+level,holdout,n,median_nse,min_nse,median_abs_volume_bias_pct,experiment
+gauge,spatial_and_temporal,5,0.960782009,0.916314693,3.70851304,old
+gauge,temporal,6,0.939969327,0.890058454,7.35829197,old
+divide,spatial_and_temporal,5,0.938502313,0.884280055,3.94806464,old
+divide,temporal,6,0.936162465,0.888001864,7.24314318,old
+gauge,spatial_and_temporal,5,0.939799855,0.914354364,13.6972674,fixed
+gauge,temporal,6,0.932386547,0.879819791,11.6825127,fixed
+divide,spatial_and_temporal,5,0.942021981,0.917026555,15.4560089,fixed
+divide,temporal,6,0.94111618,0.878350473,10.1958989,fixed

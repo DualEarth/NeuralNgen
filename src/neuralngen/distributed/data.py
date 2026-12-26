@@ -18,6 +18,9 @@ from .camels import CamelsHourly
 from .fabric import Network, load_network
 from .owp import DYNAMIC_INPUTS, OWPLSTM, STATIC_ATTRIBUTES
 
+# Stabilize dry-gauge residuals in hourly depth units before conversion to m³/s.
+GAUGE_OFFSET_MM_H = 0.1
+
 _DISCHARGES = {"discharge_m3s", "signed_discharge_m3s"}
 
 
@@ -216,13 +219,16 @@ class Study:
         return new_regional_model((self,))
 
     def gauge_scales(self, pooled_std=None):
-        # Normalize with the entire training record at each gauge. A small
-        # floor in normalized depth units limits the influence of dry sites.
+        """Return the training-only residual denominators in m³/s.
+
+        Each gauge uses its own population deviation plus a fixed depth
+        offset. An explicit pooled standard deviation reproduces the
+        historical version 8 calculation for archived analyses.
+        """
         y = self._training_depths()
         sigma = torch.stack([row.std(unbiased=False) for row in y])
-        if pooled_std is None:
-            pooled_std = torch.cat(y).std(unbiased=False)
-        return (sigma + 0.1 * pooled_std) * self._gauge_areas() / 3.6
+        offset = GAUGE_OFFSET_MM_H if pooled_std is None else 0.1 * pooled_std
+        return (sigma + offset) * self._gauge_areas() / 3.6
 
 
 def _weather_moments(studies):

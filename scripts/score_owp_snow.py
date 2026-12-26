@@ -6,11 +6,19 @@ used for fitting and model selection. Each row describes one gauge.
 
 import argparse
 import json
+from itertools import zip_longest
 from pathlib import Path
 
 import pandas as pd
 import torch
-from verify_coastal_holdout import IDENTITIES, _json, _scores, _sha256, _source
+from verify_coastal_holdout import (
+    IDENTITIES,
+    _check_fit,
+    _json,
+    _scores,
+    _sha256,
+    _source,
+)
 
 from neuralngen.distributed.__main__ import _check_attributes, _publish
 from neuralngen.distributed.data import load_study
@@ -22,34 +30,6 @@ from neuralngen.distributed.training import (
     _groups,
     check_test_period,
 )
-
-
-def _check_fit(run, epochs, model, best):
-    saved = torch.load(run / "latest.pt", weights_only=True, map_location="cpu")
-    history = pd.read_csv(run / "history.csv", float_precision="round_trip")
-    if (
-        type(epochs) is not int
-        or epochs < 1
-        or saved["epoch"] != epochs
-        or history.epoch.tolist() != list(range(1, epochs + 1))
-        or history.validation_loss.tolist()
-        != [row["validation_loss"] for row in saved["history"]]
-    ):
-        raise ValueError("The training record is incomplete or inconsistent")
-    index = history.validation_loss.idxmin()
-    if (
-        saved["fingerprint"] != model.fit_signature
-        or saved["best_epoch"] != best["epoch"]
-        or history.epoch[index] != best["epoch"]
-        or history.validation_loss[index] != best["validation_loss"]
-        or any(
-            not torch.equal(saved["best_model"][key], tensor)
-            for key, tensor in model.state_dict().items()
-        )
-    ):
-        raise ValueError(
-            "Selected export disagrees with the best validation checkpoint"
-        )
 
 
 def _identities(study):
@@ -144,10 +124,19 @@ def _predict(model, studies, device):
             yield _scores(study, flow.numpy(), balance.numpy())
 
 
-def score(manifest, run, device):
+def score(manifest, run, device, *, expected_plan=None):
     with _publish(run / "holdout") as stage:
         plan = _json(manifest)
+        if expected_plan is not None and plan != expected_plan:
+            raise ValueError("Snow manifest changed during training")
+        split = run.with_name(run.name + ".split.json")
+        if split.is_file() and _json(split) != {
+            role: list(plan[role]) for role in ("train", "holdout")
+        }:
+            raise ValueError("Station order disagrees with the training split")
         model, source, config, best = _source(run)
+        if type(plan["epochs"]) is not int:
+            raise ValueError("Expected an integer epoch count in the snow plan")
         _check_fit(run, plan["epochs"], model, best)
         studies = _cases(plan, source, config)
         files = [
@@ -161,6 +150,8 @@ def score(manifest, run, device):
             *map(Path, plan["train"].values()),
             *map(Path, plan["holdout"].values()),
         ]
+        if split.is_file():
+            files.append(split)
         for path, study in zip(map(Path, plan["holdout"].values()), studies):
             case = _json(path)
             files.extend(
@@ -170,9 +161,12 @@ def score(manifest, run, device):
                 files.append(Path(study.camels_source[key]))
         hashes = {str(p): _sha256(p) for p in sorted({f.resolve() for f in files})}
         rows = []
-        for gauge, (metrics, series) in zip(
-            plan["holdout"], _predict(model, studies, device), strict=True
+        for gauge, result in zip_longest(
+            plan["holdout"], _predict(model, studies, device)
         ):
+            if gauge is None or result is None:
+                raise ValueError("Prediction count disagrees with the holdout plan")
+            metrics, series = result
             rows.append(metrics.assign(usgs_id=gauge))
             series.to_csv(stage / f"{gauge}.csv", index=False)
             print(f"Scored {gauge}", flush=True)

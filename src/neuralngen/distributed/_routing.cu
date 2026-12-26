@@ -75,15 +75,23 @@ DEVICE Drag drag(const Geometry &c, double h) {
     const double w = c.overbank_width;
     const double pm = c.width + c.bank_perimeter * b + (w == 0 ? 2 * a : 0);
     const double dpm = c.bank_perimeter * db + (w == 0 ? 2 * da : 0);
-    const double flood = w * a, df = w * da;
-    const double pf = fmax(w + 2 * a, dry);
-    const double rm = fmax(main / pm, dry), rf = fmax(flood / pf, dry);
+    const double rm = fmax(main / pm, dry);
     const double drm = main / pm >= dry ? (dm - rm * dpm) / pm : 0;
-    const double drf = flood / pf >= dry ? (df - rf * 2 * da) / pf : 0;
-    const double cm = pow(rm, 2.0 / 3), cf = pow(rf, 2.0 / 3);
-    const double k = main * cm / c.roughness + flood * cf / c.overbank_n;
-    const double dk = cm * (dm + (2.0 / 3) * main * drm / rm) / c.roughness
-                    + cf * (df + (2.0 / 3) * flood * drf / rf) / c.overbank_n;
+    const double cm = pow(rm, 2.0 / 3);
+    double k = main * cm / c.roughness;
+    double dk = cm * (dm + (2.0 / 3) * main * drm / rm) / c.roughness;
+
+    // Below bankfull, floodplain area and its derivative are both zero.
+    // At bankfull the reference clamp includes the right-hand derivative.
+    const double flood = w * a, df = w * da;
+    if (h >= c.bank && w > 0) {
+        const double pf = fmax(w + 2 * a, dry);
+        const double rf = fmax(flood / pf, dry);
+        const double drf = flood / pf >= dry ? (df - rf * 2 * da) / pf : 0;
+        const double cf = pow(rf, 2.0 / 3);
+        k += flood * cf / c.overbank_n;
+        dk += cf * (df + (2.0 / 3) * flood * drf / rf) / c.overbank_n;
+    }
     const double inv = (main + flood) / fmax(k, tiny);
     const double dinv = (dm + df - (k >= tiny ? inv * dk : 0)) / fmax(k, tiny);
     return {inv * inv, 2 * inv * dinv};
@@ -129,8 +137,6 @@ DEVICE double wave_rate(const Mesh &mesh, const Step *s) {
 }
 
 DEVICE void step(const Mesh &mesh, Step *s, Step *out, const double *x, double dt) {
-    FOR_CELLS { s[i].area = area(mesh.geo[i], s[i].h); }
-    sync_grid();
     FOR_CELLS {
         const Links &edge = mesh.link[i];
         const double dl = s[i].area - s[edge.prev].area;
@@ -178,6 +184,9 @@ DEVICE void step(const Mesh &mesh, Step *s, Step *out, const double *x, double d
         v.updated = positive(v.remaining)
                   + dt * (arriving + rev + source(mesh, x, i));
         out[i].h = depth(mesh.geo[i], v.updated / mesh.geo[i].dx);
+        // Store area with the new depth before the existing grid barrier.
+        // This also covers a CFL retry and the next step's limiter stencil.
+        out[i].area = area(mesh.geo[i], out[i].h);
     }
     sync_grid();
     FOR_CELLS {
@@ -420,6 +429,7 @@ extern "C" __global__ void route(
         const double *lateral = x + t * reaches;
         FOR_CELLS {
             tape[i].h = boundary[i];
+            tape[i].area = area(geo[i], boundary[i]);
             tape[i].u = boundary[cells + i];
             if (backward) bar[i].source = 0;
         }

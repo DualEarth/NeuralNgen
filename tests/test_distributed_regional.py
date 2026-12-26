@@ -91,6 +91,52 @@ def studies(cases):
     return [load_study(path) for path in cases]
 
 
+def test_grouped_cpu_replay_keeps_order_and_training_gradients(studies, monkeypatch):
+    from threading import get_ident
+
+    from neuralngen.distributed.routing import Routed
+
+    domains = [s.domain for s in studies]
+    model = training.new_regional_model(tuple(studies))
+    systems = [DistributedLSTM(model, d).eval() for d in domains]
+    caller = get_ident()
+    calls = []
+    runoff = DistributedLSTM.runoff
+
+    def record(self, *args):
+        calls.append((get_ident(), torch.is_grad_enabled()))
+        return runoff(self, *args)
+
+    def route(channels, lateral, states):
+        assert get_ident() == caller
+        return [Routed(q, state, None, 0) for q, state in zip(lateral, states)]
+
+    monkeypatch.setattr(DistributedLSTM, "runoff", record)
+    monkeypatch.setattr(training, "route_cuda_group", route)
+
+    rng = torch.get_rng_state()
+    states = [None, None]
+    for window in (slice(0, 4), slice(4, 8)):
+        outputs = training._advance(systems, domains, states, window)
+        with torch.no_grad():
+            for s, d, state, out in zip(systems, domains, states, outputs):
+                expected = runoff(s, d.forcing[:, window], state)
+                actual = (out.local_mm_h, out.state.lstm, out.discharge_m3s)
+                torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        states = [o.state for o in outputs]
+    assert torch.equal(torch.get_rng_state(), rng)
+    assert len(calls) == 4 and not any(grad for _, grad in calls)
+    if hasattr(torch, "get_autocast_dtype"):
+        assert all(thread != caller for thread, _ in calls)
+
+    calls.clear()
+    for system in systems:
+        system.train()
+    outputs = training._advance(systems, domains, states, slice(8, 10), [True, False])
+    assert calls == [(caller, True), (caller, False)]
+    assert [out.discharge_m3s.requires_grad for out in outputs] == [True, False]
+
+
 def _latest(run):
     return torch.load(run / "latest.pt", map_location="cpu", weights_only=True)
 
@@ -155,7 +201,7 @@ def test_shared_bundle_pools_training_samples_and_replays_each_basin(
             rows = series[series.location_id == gauge.location_id]
             err = rows.predicted_m3s - rows.observed_m3s
             scale = np.nanstd(study.observed[i, study.train].numpy())
-            scale += 0.1 * np.nanstd(y) * areas[gauge.location_id] / 3.6
+            scale += 0.1 * areas[gauge.location_id] / 3.6
             assert metrics.loc[gauge.location_id, "normalized_mse"] == pytest.approx(
                 np.nanmean((err / scale) ** 2)
             )
@@ -271,8 +317,7 @@ def test_residual_only_loss_weights_gauges_equally_across_basin_sizes(
     run = tmp_path / "weighted"
     train(studies, run, epochs=1)
     # One update. Rebuild the full loss from the gauge series in physical units.
-    depths = np.concatenate([s.observed_depth()[:, s.train].numpy() for s in studies])
-    floor = 0.1 * np.nanstd(depths)
+    floor = 0.1  # mm/h in physical depth units
     losses = []
     for s in studies:
         q = results[len(s.domain.network)]
@@ -389,7 +434,7 @@ def test_regional_gradient_through_lstm_and_routing_matches_finite_difference(st
             out = system(s.domain.forcing[:, s.train], state)
             predicted = s.gauge_discharge(out.discharge_m3s)
             observed = s.observed[:, s.train]
-            scales = s.gauge_scales(region.local.output_std)
+            scales = s.gauge_scales()
             for p, y, scale in zip(predicted, observed, scales):
                 valid = torch.isfinite(y)
                 terms.append(((p[valid] - y[valid]) / scale).square().mean())
@@ -591,3 +636,297 @@ def test_invalid_depth_transition(studies, tmp_path, switch):
         train(studies, tmp_path / "invalid", epochs=1, pooled_depth_after=switch)
     with pytest.raises(ValueError, match="multiple networks"):
         train(studies[0], tmp_path / "invalid", epochs=1, pooled_depth_after=1)
+
+
+def test_frozen_training_scores_exclude_warm_up_and_keep_chunk_boundaries(
+    studies, tmp_path, monkeypatch
+):
+    # Warm-up ends inside the first chunk, and the final fit chunk is partial.
+    monkeypatch.setattr(training, "CHUNK_HOURS", 4)
+    run = tmp_path / "replay"
+    config = train(studies, run, epochs=1)
+    model = OWPLSTM.from_owp(config)
+    fit = pd.read_csv(run / "fitting_history.csv").set_index("location_id")
+    assert len(fit) == 3
+    inactive = all_zero = divide_hours = network_hours = 0
+    for study in studies:
+        system = DistributedLSTM(model, study.domain).eval()
+        with torch.no_grad():
+            out = system(study.domain.forcing[:, : study.train.stop])
+        local = out.local_mm_h[:, study.train]
+        inactive += int((local == 0).sum())
+        all_zero += int((local == 0).all(dim=0).sum())
+        divide_hours += local.numel()
+        network_hours += local.shape[1]
+        flows = study.gauge_discharge(out.discharge_m3s)[:, study.train].numpy()
+        for i, gauge in enumerate(study.gauges):
+            row = fit.loc[gauge.location_id]
+            obs = study.observed[i, study.train].numpy()
+            good = np.isfinite(obs)
+            y = obs[good]
+            p = flows[i, good]
+            assert row.hours == len(obs) and row.valid == good.sum()
+            assert row.nse == pytest.approx(
+                1 - np.sum((p - y) ** 2) / np.sum((y - y.mean()) ** 2),
+                rel=1e-5,
+                abs=1e-6,
+            )
+            assert row.volume_bias_pct == pytest.approx(
+                100 * (p.sum() / y.sum() - 1), rel=1e-5, abs=1e-5
+            )
+    history = pd.read_csv(run / "history.csv").iloc[0]
+    assert history.frozen_train_median_nse == pytest.approx(fit.nse.median())
+    assert history.frozen_train_loss == pytest.approx(fit.normalized_mse.mean())
+    assert history.frozen_train_median_abs_bias_pct == pytest.approx(
+        fit.volume_bias_pct.abs().median()
+    )
+    assert history.frozen_train_zero_divide_pct == pytest.approx(
+        100 * inactive / divide_hours
+    )
+    assert history.frozen_train_zero_network_pct == pytest.approx(
+        100 * all_zero / network_hours
+    )
+    assert history.validation_seconds > 0 and history.training_seconds > 0
+
+
+def test_nonwinning_epoch_retains_reloadable_owp_weights(
+    studies, tmp_path, monkeypatch
+):
+    # One epoch per process, forcing the first one to win.
+    run = tmp_path / "archive"
+    config = train(studies, run, epochs=1)
+    old = OWPLSTM.from_owp(config)
+    original = training.gauge_metrics
+
+    def worse(series):
+        result = original(series)
+        result["rmse_m3s"] += 1.0e6
+        return result
+
+    monkeypatch.setattr(training, "gauge_metrics", worse)
+    assert config == train(studies, run, epochs=2, resume=True)
+    second = run / "epoch-002"
+    candidate = OWPLSTM.from_owp(second / "config.yml")
+    ck = _latest(run)
+    torch.testing.assert_close(candidate.state_dict(), ck["model"], rtol=0, atol=0)
+    assert old.digest() == OWPLSTM.from_owp(config).digest()
+    assert candidate.digest() != old.digest()
+    assert candidate.earliest_test_utc == old.earliest_test_utc
+    saved = json.loads((second / "selection.json").read_text())
+    assert saved["epoch"] == 2
+    assert saved["validation_loss"] == ck["history"][-1]["validation_loss"]
+    assert saved["fit_signature"] == ck["fingerprint"]
+    assert not (second / "validation_predictions.csv").exists()
+    # Recover the current epoch without another update.
+    second.rename(tmp_path / "moved")
+    (run / "fitting_history.csv").unlink()
+    assert train(studies, run, epochs=2, resume=True) == config
+    assert OWPLSTM.from_owp(second / "config.yml").digest() == candidate.digest()
+    assert pd.read_csv(run / "fitting_history.csv").groupby(
+        "epoch"
+    ).size().tolist() == [3, 3]
+
+
+@pytest.mark.parametrize("dtype", [torch.int64, torch.float32])
+def test_fitting_replay_preserves_router_precision(studies, dtype):
+    study = studies[1]
+    observed = torch.arange(len(study.domain.times), dtype=dtype)[None, :]
+    study = replace(study, observed=observed)
+    pred = observed.double() + 1.0e-8
+    replay = training.FittingReplay(study)
+    output = training.Simulation(torch.zeros_like(pred), pred, None, None)
+    replay.record(slice(0, pred.shape[1]), output)
+    np.testing.assert_array_equal(replay.pred, pred[:, study.train])
+    assert replay.metrics().rmse_m3s.item() == pytest.approx(1.0e-8, abs=1e-14)
+
+
+def test_wrong_epoch_rejected_even_if_parameters_match(studies, tmp_path):
+    from shutil import copytree
+
+    run = tmp_path / "archive"
+    train(studies, run, epochs=1)
+    second = copytree(run / "epoch-001", run / "epoch-002")
+    ck = _latest(run)
+    region = training._Region(studies)
+    with pytest.raises(ValueError, match="Saved epoch"):
+        training._export_epoch(run, ck, region, 2, ck["model"])
+    assert json.loads((second / "selection.json").read_text())["epoch"] == 1
+
+
+def test_redirected_progress_includes_long_running_windows(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    clock = iter((0.0, 250.0, 310.0, 400.0, 630.0))
+    monkeypatch.setattr(training, "time", SimpleNamespace(monotonic=clock.__next__))
+    windows = [object() for _ in range(4)]
+    assert list(training._progress(windows, "Training", "window")) == windows
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == [
+        "Training completed 2/4 windows in 5.2 min",
+        "Training completed 4/4 windows in 10.5 min",
+    ]
+
+
+def test_physical_scale_is_invariant_to_other_networks_and_parent_moments(studies):
+    first, second = studies
+    wet = replace(second, observed=100 * second.observed)
+    a = training._Region(studies)
+    b = training._Region((first, wet))
+    assert a.local.output_std != b.local.output_std
+    assert torch.equal(a.scales[0], b.scales[0])
+    for s, scales in zip(studies, a.scales):
+        for g, y, scale in zip(s.gauges, s.observed[:, s.train], scales):
+            assert scale.item() == pytest.approx(
+                np.nanstd(y.numpy()) + 0.1 * g.area_km2 / 3.6
+            )
+
+
+def test_new_recipe_preserves_case_hashes_and_rejects_old_optimizer_history(
+    studies, tmp_path, monkeypatch
+):
+    import hashlib
+
+    run = tmp_path / "restart"
+    region = training._Region(studies)
+    train(studies, run, epochs=1)
+    info = json.loads((run / "study.json").read_text())
+    assert info["gauge_offset_mm_h"] == 0.1
+    assert info["recipe_version"] == training.RECIPE_VERSION
+    assert info["fingerprint"] == region.signature
+    keys = [b["case_signature"] for b in info["basins"]]
+    old = hashlib.sha256("".join(keys).encode()).hexdigest()
+    assert old == region.input_signature != region.signature
+    with monkeypatch.context() as m:
+        m.setattr(training, "CHUNK_HOURS", 32)
+        other = training._Region(studies)
+        assert other.input_signature == old
+        assert other.signature != region.signature
+    ck = _latest(run)
+    ck["fingerprint"] = old
+    torch.save(ck, run / "latest.pt")
+    with pytest.raises(ValueError, match="recipe"):
+        train(studies, run, resume=True, epochs=2)
+    assert _latest(run)["epoch"] == 1
+
+
+def test_runoff_weights_respect_nested_gauges_and_disjoint_areas(studies):
+    from neuralngen.distributed.optimization import upstream_weights
+
+    a, b = studies
+    areas = torch.tensor(a.domain.network.area_km2, dtype=torch.double)
+    weights = upstream_weights(studies)
+    assert weights.shape == (3, 4)
+    for g, w in zip(a.gauges, weights):
+        expected = areas.clone()
+        if g.location_id == "nex-3":
+            expected[2] = 0
+        torch.testing.assert_close(w[:3], expected / expected.sum())
+        assert w[3] == 0
+    np.testing.assert_array_equal(weights[2], [0, 0, 0, 1])
+    wrong = replace(b, gauges=(replace(b.gauges[0], area_km2=9),))
+    with pytest.raises(ValueError, match="upstream areas"):
+        upstream_weights([a, wrong])
+
+
+def test_signed_initialization_updates_inactive_heads_and_excludes_future(studies):
+    from copy import deepcopy
+
+    from neuralngen.distributed.optimization import initialize_runoff
+
+    for s in studies:
+        s.observed[:, 4:6] = torch.nan
+    template = training.new_regional_model(studies)
+    with torch.no_grad():
+        template.network.head.bias.fill_(-100.0)
+    before = template.network.head.bias.item()
+    windows = [slice(i, i + 2) for i in (2, 4, 6, 8)]
+
+    def fit():
+        model = deepcopy(template)
+        with torch.random.fork_rng(devices=[]):
+            torch.random.default_generator.manual_seed(101)
+            record = initialize_runoff(model, studies, windows, 1)
+        assert record[0]["updates"] == 3
+        assert model.network.head.bias.item() > before
+        return model
+
+    first = fit()
+    for s in studies:
+        s.observed[:, s.validation.start :] += 10000.0
+        s.domain.forcing[:, s.validation.start :] += 999.0
+    second = fit()
+    torch.testing.assert_close(first.state_dict(), second.state_dict(), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_pretrained_restart_skips_initialization_and_replays_exactly(
+    studies, tmp_path, monkeypatch, device
+):
+    if device == "cuda":
+        if not torch.cuda.is_available():
+            pytest.skip("Requires CUDA routing")
+        pytest.importorskip("cuda.bindings")
+    run = tmp_path / "resumed"
+    reference = tmp_path / "direct"
+    train(studies, reference, epochs=2, pretrain=True, device=device)
+
+    def stop_before_routing(*args, **kwargs):
+        raise InterruptedError("before first routed update")
+
+    with monkeypatch.context() as m:
+        m.setattr(training, "train_epoch", stop_before_routing)
+        with pytest.raises(InterruptedError, match="before first routed"):
+            train(studies, run, epochs=1, pretrain=True, device=device)
+    initial = _latest(run)
+    assert initial["epoch"] == 0 and initial["best_epoch"] is None
+    assert initial["optimizer"]["state"] == {}
+    assert initial["routing_device"] == initial["device"]
+    metadata = json.loads((run / "study.json").read_text())
+    assert len(metadata["initialization_history"]) == 9
+    assert all(row["updates"] == 1 for row in metadata["initialization_history"])
+    with pytest.raises(ValueError, match="recipe"):
+        train(studies, run, epochs=2, resume=True)
+    monkeypatch.setattr(
+        training, "initialize_runoff", lambda *a: pytest.fail("Repeated initialization")
+    )
+    train(studies, run, epochs=1, pretrain=True, resume=True, device=device)
+    train(studies, run, epochs=2, pretrain=True, resume=True, device=device)
+    first, second = _latest(reference), _latest(run)
+    assert first["fingerprint"] == second["fingerprint"]
+    keys = ["model", "optimizer", "rng"]
+    if device == "cuda":
+        keys.append("cuda_rng")
+    for key in keys:
+        torch.testing.assert_close(first[key], second[key], rtol=0, atol=0)
+    for key in ("validation_history", "fitting_history"):
+        pd.testing.assert_frame_equal(
+            pd.DataFrame(first[key]), pd.DataFrame(second[key]), check_exact=True
+        )
+    for row in first["history"]:
+        assert row["learning_rate"] == pytest.approx(0.0001)
+        assert row["updates"] == 1
+    for options in ({"fine_tune": "parent"}, {"pooled_depth_after": 1}):
+        with pytest.raises(ValueError, match="fresh fit"):
+            targets = studies[:1] if "fine_tune" in options else studies
+            train(targets, tmp_path / "bad", pretrain=True, **options)
+
+
+@pytest.mark.parametrize("issue", ["absent", "foreign", "recipe"])
+def test_resume_checks_study_before_publishing(studies, tmp_path, issue):
+    run = tmp_path / "fit"
+    train(studies, run, epochs=1)
+    path = run / "study.json"
+    meta = json.loads(path.read_text())
+    if issue == "absent":
+        path.rename(run / "relocated.json")
+    else:
+        if issue == "foreign":
+            meta["fingerprint"] = "0" * 64
+        else:
+            meta["gauge_offset_mm_h"] = 2
+        path.write_text(json.dumps(meta))
+    tracked = [run / "latest.pt", run / "history.csv", run / "best.json"]
+    original = [(p.stat().st_mtime_ns, p.read_bytes()) for p in tracked]
+    with pytest.raises(ValueError, match="study.json"):
+        train(studies, run, epochs=1, resume=True)
+    assert original == [(p.stat().st_mtime_ns, p.read_bytes()) for p in tracked]

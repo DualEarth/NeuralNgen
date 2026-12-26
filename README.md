@@ -4,7 +4,7 @@ NeuralNgen trains hydrological LSTMs for NextGen. The CAMELS-US workflow compare
 
 ## Distributed OWP LSTM
 
-The [OWP snow sample](development_logs_and_review/owp_snow.md) compares a basin-average control with distributed training and documents the fixed spatial holdout.
+The [OWP snow sample](development_logs_and_review/owp_snow.md) compares a basin-average control with distributed training and documents the fixed spatial holdout. The [follow-up review](development_logs_and_review/distributed_iteration.md) records the four-input controls, the new loss scaling and CUDA checks. The [short development pilot](docs/distributed.md#repeat-the-owp-development-pilot) uses only stations from the original training pool.
 
 The [methods manuscript](manuscript/main.pdf) describes the training equations, numerical checks and NextGen interface. The [editable source and figure data](manuscript/README.md) accompany it. The [coastal experiment record](development_logs_and_review/coastal.md) documents the 30-epoch procedure, the independent basin sequence and the evaluation criteria.
 

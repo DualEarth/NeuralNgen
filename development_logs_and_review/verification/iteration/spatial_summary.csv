@@ -1,0 +1,13 @@
+experiment,period,gauges,median_nse,positive_nse,median_abs_bias_pct,passed
+8-101-lump-cuda,space,4,-0.0633685615,2,58.0161512,0
+8-101-lump-cuda,space_time,4,0.186824005,3,56.2501533,0
+8-902-lump-cuda,space,4,0.0372309495,2,61.6038983,0
+8-902-lump-cuda,space_time,4,0.0944372451,3,60.7101788,0
+base_eight,space,4,0.17851613,2,67.2082006,1
+base_eight,space_time,4,-0.324927479,1,149.567411,0
+nh_eight,space,4,0.0248866485,2,64.0854402,0
+nh_eight,space_time,4,0.151065685,2,58.3094619,0
+production,space,4,0.157121332,2,38.1209062,0
+production,space_time,4,0.0286503958,2,81.2513367,0
+warm_902_eight,space,4,0.221028788,2,35.6009339,2
+warm_902_eight,space_time,4,-0.0334094219,2,83.9352454,0

@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import asdict
@@ -19,9 +20,10 @@ import pandas as pd
 import torch
 from tqdm.auto import tqdm
 
-from neuralngen.utils.performance_measures import nse
-
-from .data import Domain, Study, _hours, new_regional_model
+from .data import GAUGE_OFFSET_MM_H, Domain, Study, _hours, new_regional_model
+from .diagnostics import EpochEvaluation, FittingReplay, apply_scales, gauge_metrics
+from .optimization import initialize_runoff, learning_rate
+from .optimization import loss_contribution as _loss_contribution
 from .owp import OWPLSTM, STATIC_ATTRIBUTES
 from .routing import ChannelState, SaintVenant, route_cuda_group
 
@@ -30,7 +32,10 @@ CHUNK_HOURS = 168
 EPOCHS = 9
 SEED = 101
 # Increment with any change that invalidates saved optimizer or hydraulic history.
-RECIPE_VERSION = 8
+RECIPE_VERSION = 9
+# The first two fields of archived data hashes were the v8 recipe and
+# window length. Freeze this prefix so stored studies remain verifiable.
+_CASE_PREFIX = (8, 168)
 
 
 class StreamState(NamedTuple):
@@ -102,6 +107,25 @@ def _chunks(start, stop):
         yield slice(i, min(i + CHUNK_HOURS, stop))
 
 
+def _progress(items, phase, unit):
+    """Keep interactive bars and periodically report long redirected runs."""
+    with tqdm(items, desc=phase, unit=unit, disable=None) as bar:
+        if not bar.disable:
+            yield from bar
+            return
+        start = last = time.monotonic()
+        for i, item in enumerate(items, 1):
+            yield item
+            now = time.monotonic()
+            if now - last >= 300:
+                print(
+                    f"{phase} completed {i}/{len(items)} {unit}s "
+                    f"in {(now - start) / 60:.1f} min",
+                    flush=True,
+                )
+                last = now
+
+
 def _groups(systems):
     """Limit live LSTM graphs and hydraulic tapes, preserving basin order."""
     start = cells = 0
@@ -122,10 +146,29 @@ def _advance(systems, domains, states, window, observed=None):
         with torch.set_grad_enabled(observed is not None and observed[0]):
             return [systems[0](domains[0].forcing[:, window], states[0])]
 
-    local = []
-    for i, (system, domain, state) in enumerate(zip(systems, domains, states)):
+    def runoff(i):
+        # Grad mode is thread-local. Training retains the original dropout order.
         with torch.set_grad_enabled(observed is not None and observed[i]):
-            local.append(system.runoff(domain.forcing[:, window], state))
+            return systems[i].runoff(domains[i].forcing[:, window], states[i])
+
+    if (
+        observed is None
+        and torch.get_num_threads() == 1
+        and not torch.is_inference_mode_enabled()
+        and hasattr(torch, "get_autocast_dtype")
+        and not torch.is_autocast_enabled("cpu")
+        and all(
+            s.attributes.device.type == d.forcing.device.type == "cpu"
+            and not s.training
+            and not any(m.training for m in s.local.modules())
+            for s, d in zip(systems, domains)
+        )
+    ):
+        # Keep each evaluation batch intact and join in the original basin order.
+        with ThreadPoolExecutor(max_workers=min(4, len(systems))) as pool:
+            local = list(pool.map(runoff, range(len(systems))))
+    else:
+        local = [runoff(i) for i in range(len(systems))]
     routed = route_cuda_group(
         [system.channel for system in systems],
         [lateral for _, _, lateral in local],
@@ -138,13 +181,16 @@ def _advance(systems, domains, states, window, observed=None):
 
 
 @torch.no_grad()
-def _spin_up(systems, domains, stop):
+def _spin_up(systems, domains, stop, replays=None):
     for system in systems:
         system.eval()
     states = [None] * len(systems)
     for window in _chunks(0, stop):
         outputs = _advance(systems, domains, states, window)
         states = [out.state for out in outputs]
+        if replays is not None:
+            for replay, out in zip(replays, outputs):
+                replay.record(window, out)
     return states
 
 
@@ -157,11 +203,8 @@ def _fingerprint(study):
     digest = hashlib.sha256(
         json.dumps(asdict(study.domain.network), sort_keys=True).encode()
     )
-    digest.update(
-        str(
-            (RECIPE_VERSION, CHUNK_HOURS, study.gauges, study.train, study.validation)
-        ).encode()
-    )
+    fields = (*_CASE_PREFIX, study.gauges, study.train, study.validation)
+    digest.update(str(fields).encode())
     digest.update(
         study.domain.times[: study.validation.stop]
         .to_numpy(dtype="datetime64[ns]")
@@ -186,12 +229,6 @@ def _training_windows(period):
     count = math.ceil(size / CHUNK_HOURS)
     stops = [period.start + i * size // count for i in range(count + 1)]
     return [slice(a, b) for a, b in zip(stops, stops[1:])]
-
-
-def _loss_contribution(p, y, scales, counts):
-    # Sum over windows recovers the mean of full-record per-gauge losses.
-    errors = (p - y).masked_fill(~torch.isfinite(y), 0) / scales
-    return (errors.square().sum(1, keepdim=True) / counts).mean()
 
 
 def _prepare_channels(systems, enabled):
@@ -243,6 +280,7 @@ def _fine_tune_parent(config, study):
     # cutoff and selection metadata, with no link back to mutable source files.
     model.fit_signature = model.earliest_test_utc = None
     model.source_files = ()
+    model.source_epoch = None
     return model, parent, metadata.get("training_attribute_ranges")
 
 
@@ -250,7 +288,13 @@ class _Region:
     """Independent routing graphs sharing one LSTM and one optimization clock."""
 
     def __init__(
-        self, studies, device="cpu", *, fine_tune=None, pooled_depth_after=None
+        self,
+        studies,
+        device="cpu",
+        *,
+        fine_tune=None,
+        pooled_depth_after=None,
+        pretrain=False,
     ):
         self.studies = tuple(studies)
         if not self.studies:
@@ -265,21 +309,24 @@ class _Region:
             raise ValueError(
                 "Pooled depth transition requires multiple networks and a positive epoch"
             )
+        if type(pretrain) is not bool or (
+            pretrain and (fine_tune is not None or pooled_depth_after is not None)
+        ):
+            raise ValueError(
+                "Runoff initialization requires a fresh fit without a scale transition"
+            )
+        self.pretrain = pretrain
         self.pooled_depth_after = pooled_depth_after
         self.first = self.studies[0]
         self._validate()
         self.fine_tune = None
         if fine_tune is None:
             self.local = new_regional_model(self.studies).to(device)
-            pooled = self.local.output_std.cpu()
         else:
             model, self.fine_tune, self.parent_ranges = _fine_tune_parent(
                 fine_tune, self.first
             )
             self.local = model.to(device)
-            # gauge_scales(None) derives the pooled floor from this study's
-            # training depths, independent of the imported output transform.
-            pooled = None
         self.device = self.local.input_mean.device
         self.routing_device = "cpu"
         static = torch.cat([s.domain.attributes for s in self.studies])
@@ -293,29 +340,40 @@ class _Region:
         self.gauges = sum(len(s.gauges) for s in self.studies)
         # Freeze the gauge weights once. Validation must never estimate a new
         # denominator from the year being scored.
-        self.scales = tuple(s.gauge_scales(pooled) for s in self.studies)
+        self.scales = tuple(s.gauge_scales() for s in self.studies)
         self.counts = tuple(
             s.observed[:, s.train].isfinite().sum(1, keepdim=True) for s in self.studies
         )
         # A changed ordering changes the assignment of dropout draws.
         keys = self.signatures = [_fingerprint(s) for s in self.studies]
-        self.signature = (
+        self.input_signature = (
             keys[0]
             if len(keys) == 1
             else hashlib.sha256("".join(keys).encode("ascii")).hexdigest()
         )
+        # The ordered inputs and the optimization recipe must both match
+        # for restart. A portable parent is identified by its contents.
+        self.recipe = {
+            "recipe_version": RECIPE_VERSION,
+            "max_window_hours": CHUNK_HOURS,
+            "gauge_offset_mm_h": GAUGE_OFFSET_MM_H,
+            "seed": SEED,
+        }
         if self.fine_tune is not None:
-            # Leave existing scratch-run signatures unchanged and allow a
-            # byte-identical parent to be moved without changing the fit.
-            recipe = json.dumps(self.fine_tune, sort_keys=True)
-            self.signature = hashlib.sha256(
-                (self.signature + recipe).encode("utf8")
-            ).hexdigest()
-
+            self.recipe["fine_tune"] = self.fine_tune
         if self.pooled_depth_after is not None:
-            # A changed loss schedule must never resume a different optimizer history.
-            key = f"{self.signature}:pooled_depth_after:{self.pooled_depth_after}"
-            self.signature = hashlib.sha256(key.encode()).hexdigest()
+            self.recipe["pooled_depth_after"] = self.pooled_depth_after
+        if self.pretrain:
+            self.recipe["runoff_initialization"] = {
+                "epochs": EPOCHS,
+                "objective": "signed_upstream_mean_depth_mse",
+                "routed_learning_rate_factor": 0.1,
+                "routed_training_scale": "pooled_depth",
+            }
+        recipe = json.dumps(self.recipe, sort_keys=True, allow_nan=False)
+        self.signature = hashlib.sha256(
+            (self.input_signature + recipe).encode("utf8")
+        ).hexdigest()
 
     def pooled_scales(self):
         """Convert one standard deviation of regional training depth to gauge flows."""
@@ -393,24 +451,28 @@ class _Region:
             systems = tuple(DistributedLSTM(model, s.domain) for s in self.studies)
             _prepare_channels(systems, compiled)
         parts = []
-        for group in _groups(systems):
-            parts.extend(
-                _evaluate_group(
-                    systems[group], self.studies[group], self.first.validation
-                )
+        fitting = []
+        zero_divide_hours = zero_network_hours = 0
+        for group in _progress(list(_groups(systems)), "Validation", "group"):
+            studies = self.studies[group]
+            replays = [FittingReplay(s) for s in studies]
+            results = _evaluate_group(
+                systems[group], studies, self.first.validation, replays=replays
             )
-        for part, study, scales in zip(parts, self.studies, self.scales):
-            # Metrics are sorted by location, which need not be the input order.
-            metrics = part.metrics
-            scale = {g.location_id: v for g, v in zip(study.gauges, scales.tolist())}
-            metrics["normalized_mse"] = (
-                metrics.rmse_m3s / metrics.location_id.map(scale)
-            ) ** 2
-            if not np.isfinite(metrics.loc[metrics.valid > 0, "normalized_mse"]).all():
-                raise FloatingPointError("Nonfinite validation objective")
-        if len(parts) == 1:
-            return parts[0]
-        return Evaluation(*(pd.concat(rows, ignore_index=True) for rows in zip(*parts)))
+            for part, replay, scales in zip(results, replays, self.scales[group]):
+                fit = replay.metrics()
+                apply_scales(fit, replay.study.gauges, scales)
+                apply_scales(part.metrics, replay.study.gauges, scales)
+                parts.append(part)
+                fitting.append(fit)
+                zero_divide_hours += replay.zero_divide_hours
+                zero_network_hours += replay.zero_network_hours
+        return EpochEvaluation(
+            *(pd.concat(rows, ignore_index=True) for rows in zip(*parts)),
+            pd.concat(fitting, ignore_index=True),
+            zero_divide_hours,
+            zero_network_hours,
+        )
 
     def metadata(self):
         parts = []
@@ -441,10 +503,9 @@ class _Region:
                     "courant": channel.courant,
                 }
             )
-        if self.pooled_depth_after is not None:
+        if self.pooled_depth_after is not None or self.pretrain:
             for part, scale in zip(parts, self.pooled_scales()):
                 part["pooled_scales_m3s"] = scale.tolist()
-            return {"basins": parts, "pooled_depth_after": self.pooled_depth_after}
         return parts[0] if len(parts) == 1 else {"basins": parts}
 
 
@@ -467,7 +528,7 @@ def train_epoch(region, optimizer, *, pooled_depth=False):
     windows = _training_windows(period)
     norms = []
     dry_windows = 0
-    for window in tqdm(windows, desc="Training", unit="window", disable=None):
+    for window in _progress(windows, "Training", "window"):
         optimizer.zero_grad(set_to_none=True)
         has_data = False
         for group in groups:
@@ -570,9 +631,9 @@ def evaluate(system, study, period="validation") -> Evaluation:
 
 
 @torch.no_grad()
-def _evaluate_group(systems, studies, window):
+def _evaluate_group(systems, studies, window, *, replays=None):
     domains = [s.domain for s in studies]
-    states = _spin_up(systems, domains, window.start)
+    states = _spin_up(systems, domains, window.start, replays)
     frames = [[] for _ in studies]
     runoff = [torch.zeros(len(d.network), dtype=torch.double) for d in domains]
     for chunk in _chunks(window.start, window.stop):
@@ -603,58 +664,6 @@ def _evaluate_group(systems, studies, window):
     return results
 
 
-def gauge_metrics(series):
-    """Evaluate matching observed hours at each reach or nexus location.
-
-    Positive bias means excess simulated flow. A positive peak lag means a
-    later simulated maximum. With missing hours, the peak could fall in a
-    gap, so report its timing only for complete records with unique peaks.
-    """
-    rows = []
-    for location, group in series.groupby("location_id"):
-        obs = group.observed_m3s.to_numpy(dtype=float)
-        pred = group.predicted_m3s.to_numpy(dtype=float)
-        valid = np.isfinite(obs)
-        if not np.isfinite(pred).all():
-            raise FloatingPointError(f"Nonfinite predictions at {location}")
-        score = nse(obs, pred)
-        y, p = obs[valid], pred[valid]
-        # Reversing flows can cancel exactly in physical units, leaving a
-        # positive rounding residue. A percentage of that residue is undefined.
-        net = y.sum()
-        roundoff = np.finfo(float).eps * len(y) * np.abs(y).sum()
-        peak_lag = np.nan
-        if (
-            valid.all()
-            and len(y) > 1
-            and np.count_nonzero(y == y.max()) == 1
-            and np.count_nonzero(p == p.max()) == 1
-        ):
-            dates = pd.DatetimeIndex(group.time)
-            ordered = dates if dates.is_monotonic_increasing else dates.sort_values()
-            hour = pd.Timedelta(hours=1)
-            if ((ordered[1:] - ordered[:-1]) == hour).all():
-                peak_lag = (dates[p.argmax()] - dates[y.argmax()]) / hour
-        rows.append(
-            {
-                "location_id": location,
-                "hours": len(obs),
-                "valid": int(valid.sum()),
-                "nse": score,
-                "status": "ok"
-                if np.isfinite(score)
-                else ("constant" if len(y) else "missing"),
-                "rmse_m3s": np.sqrt(np.mean((p - y) ** 2)) if len(y) else np.nan,
-                "volume_bias_pct": 100 * (p.sum() - net) / net
-                if net > roundoff
-                else np.nan,
-                "peak_bias_m3s": p.max() - y.max() if len(y) else np.nan,
-                "peak_lag_h": peak_lag,
-            }
-        )
-    return pd.DataFrame(rows)
-
-
 def _write_file(path, writer):
     """Keep the previous complete file visible until its replacement is ready."""
     # A previous attempt's staging path might belong to another file or link.
@@ -677,27 +686,21 @@ def _save(path, checkpoint):
     _write_file(path, lambda dest: torch.save(checkpoint, dest))
 
 
-def _publish(run, checkpoint, region, validation=None):
-    """Rebuild missing derived files from the last committed training state.
-
-    A failed write must never require repeating a committed optimization pass.
-    A different bundle at the selected path must never be silently overwritten.
-    """
-    epoch = checkpoint["best_epoch"]
-    if epoch is None:
-        return
+def _export_epoch(run, checkpoint, region, epoch, weights):
+    """Bind one compact OWP bundle to its score and training identity."""
     folder = run / f"epoch-{epoch:03d}"
     # OWP requires a positive epoch in its model file and config. The
     # unchanged parent keeps that number inside the epoch-000 directory.
     bundle_epoch = epoch if epoch else region.fine_tune["source_epoch"]
     config = folder / "config.yml"
-    weights = checkpoint["best_model"]
     if folder.is_symlink():
         raise FileExistsError(
             f"Refusing to publish through a linked model directory {folder}"
         )
     if folder.exists():
         loaded = OWPLSTM.from_owp(config)
+        if loaded.source_epoch != bundle_epoch:
+            raise ValueError(f"Saved epoch disagrees with {folder}")
         # The same training observations can yield identical weights for
         # experiments with different held-out observations and scores.
         if (
@@ -708,12 +711,49 @@ def _publish(run, checkpoint, region, validation=None):
                 f"Saved selection disagrees with this experiment in {folder}"
             )
         if any(not torch.equal(v, weights[k]) for k, v in loaded.state_dict().items()):
-            raise ValueError(f"Saved best model disagrees with {folder}")
+            raise ValueError(f"Saved model disagrees with {folder}")
     else:
         loaded = deepcopy(region.local).cpu()
         loaded.load_state_dict(weights)
         loaded.export_owp(folder, bundle_epoch)
 
+    study = region.first
+    row = next(row for row in checkpoint["history"] if row["epoch"] == epoch)
+    selection = {
+        "epoch": bundle_epoch,
+        "fit_signature": checkpoint["fingerprint"],
+        "training_attribute_ranges": region.attribute_ranges,
+        "validation_median_nse": row["median_nse"],
+        "validation_loss": row["validation_loss"],
+        "earliest_test_utc": study.domain.times[study.test.start].isoformat() + "Z",
+    }
+    if region.fine_tune is not None:
+        selection.update(fine_tune=region.fine_tune, fine_tune_epoch=epoch)
+        if epoch == 0:
+            # The baseline has never trained on the target terrain. Preserve
+            # extrapolation warnings even when its validation score wins.
+            selection["training_attribute_ranges"] = region.parent_ranges
+    selection["selection_sha256"] = loaded.selection_digest(selection)
+    _write_json(folder / "selection.json", selection)
+    return config, loaded
+
+
+def _publish(run, checkpoint, region, validation=None):
+    """Publish after committing latest.pt, including recovery after interruption.
+
+    Every epoch retains its inference bundle. Only validation improvements
+    write hourly predictions. The best pointer is always published last.
+    """
+    epoch = checkpoint["best_epoch"]
+    if epoch is None:
+        return
+    current = checkpoint["epoch"]
+    if current != epoch:
+        _export_epoch(run, checkpoint, region, current, checkpoint["model"])
+    config, loaded = _export_epoch(
+        run, checkpoint, region, epoch, checkpoint["best_model"]
+    )
+    folder = config.parent
     metrics = folder / "validation_metrics.csv"
     series = folder / "validation_predictions.csv"
     divides = folder / "validation_divides.csv"
@@ -726,32 +766,13 @@ def _publish(run, checkpoint, region, validation=None):
         _write_csv(metrics, validation.metrics)
         _write_csv(series, validation.series)
         _write_csv(divides, validation.divides)
-    study = region.first
     median_nse = next(
         row["median_nse"] for row in checkpoint["history"] if row["epoch"] == epoch
     )
-    selection = {
-        "epoch": bundle_epoch,
-        "fit_signature": checkpoint["fingerprint"],
-        "training_attribute_ranges": region.attribute_ranges,
-        "validation_median_nse": median_nse,
-        "validation_loss": checkpoint["best_loss"],
-        "earliest_test_utc": study.domain.times[study.test.start].isoformat() + "Z",
-    }
-    if region.fine_tune is not None:
-        selection.update(fine_tune=region.fine_tune, fine_tune_epoch=epoch)
-        if epoch == 0:
-            # The baseline has never trained on the target terrain. Preserve
-            # extrapolation warnings even when its validation score wins.
-            selection["training_attribute_ranges"] = region.parent_ranges
-    selection["selection_sha256"] = loaded.selection_digest(selection)
-    _write_json(folder / "selection.json", selection)
     _write_csv(run / "history.csv", pd.DataFrame(checkpoint["history"]))
-    if checkpoint.get("validation_history"):
-        _write_csv(
-            run / "validation_history.csv",
-            pd.DataFrame(checkpoint["validation_history"]),
-        )
+    for key in ("validation_history", "fitting_history"):
+        if checkpoint.get(key):
+            _write_csv(run / f"{key}.csv", pd.DataFrame(checkpoint[key]))
     _write_json(
         run / "best.json",
         {
@@ -793,13 +814,16 @@ def train(
     device="cpu",
     fine_tune=None,
     pooled_depth_after=None,
+    pretrain=False,
 ):
     """Fit a shared model, optionally adapting a selected local OWP config.
 
     Re-supply the same parent when resuming a fine-tune. Its frozen validation
     score is eligible for selection as epoch zero before any Adam updates.
     The coastal experiment can use a common residual depth scale after a
-    specified epoch. Selection always uses the original gauge scales.
+    specified epoch. The OWP pilot initializes local runoff with fitting
+    labels and then uses a fresh optimizer for the routed epochs. Selection
+    always uses frozen routed predictions and gauge-specific scales.
     """
     if type(epochs) is not int or epochs < 1:
         raise ValueError("Expected positive epochs")
@@ -826,6 +850,7 @@ def train(
             device,
             fine_tune=fine_tune,
             pooled_depth_after=pooled_depth_after,
+            pretrain=pretrain,
         )
         return _fit(region, Path(run_dir), epochs, resume)
 
@@ -874,6 +899,8 @@ def _fit(region, run, epochs, resume):
     fingerprint = region.signature
     study = region.first
     factor = region.fine_tune["learning_rate_factor"] if region.fine_tune else 1.0
+    if region.pretrain:
+        factor = region.recipe["runoff_initialization"]["routed_learning_rate_factor"]
     optimizer = torch.optim.Adam(region.local.parameters(), lr=0.001 * factor)
     latest = run / "latest.pt"
     if not resume and run.exists():
@@ -882,6 +909,17 @@ def _fit(region, run, epochs, resume):
         ck = torch.load(latest, weights_only=True, map_location="cpu")
         if ck["fingerprint"] != fingerprint:
             raise ValueError("Training data, recipe or split changed since checkpoint")
+        # Check provenance before restoring RNG or publishing any files.
+        study_file = run / "study.json"
+        if not study_file.is_file():
+            raise ValueError("Missing study.json for the training checkpoint")
+        metadata = json.loads(study_file.read_text(encoding="utf8"))
+        if (
+            not isinstance(metadata, dict)
+            or metadata.get("fingerprint") != fingerprint
+            or any(metadata.get(k) != v for k, v in region.recipe.items())
+        ):
+            raise ValueError("Saved study.json disagrees with the training checkpoint")
         if epochs < ck["epoch"]:
             raise ValueError("Already trained past requested epoch")
         if ck.get("device", "cpu") != str(region.device):
@@ -909,23 +947,33 @@ def _fit(region, run, epochs, resume):
         precision = (
             {"cudnn_rnn_precision": "ieee"} if region.device.type == "cuda" else {}
         )
+        initial = {}
+        if region.pretrain:
+            # The first committed checkpoint contains the initialized model.
+            # A restart uses it directly and never repeats these updates.
+            devices = [region.device] if region.device.type == "cuda" else []
+            with torch.random.fork_rng(devices=devices), _recurrent_precision(
+                precision
+            ):
+                initial["initialization_history"] = initialize_runoff(
+                    region.local, region.studies, _training_windows(study.train), EPOCHS
+                )
         run.mkdir(parents=True, exist_ok=False)
         _write_json(
             run / "study.json",
             {
                 **region.metadata(),
                 **precision,
-                **({"fine_tune": region.fine_tune} if region.fine_tune else {}),
-                "seed": SEED,
+                **region.recipe,
+                **initial,
                 "device": str(region.device),
                 "routing_device": region.routing_device,
                 "compiled_cpu_step": compiled[0] if len(compiled) == 1 else compiled,
-                "recipe_version": RECIPE_VERSION,
                 "objective": "normalized_routed_discharge_mse",
                 "selection": "minimum_validation_loss",
+                "epoch_exports": "all",
                 "head_dropout": region.local.network.dropout.p,
                 "hidden_size": region.local.hidden_size,
-                "max_window_hours": CHUNK_HOURS,
                 "fingerprint": fingerprint,
                 "start_utc": str(study.domain.times[0]),
                 "train_start": str(study.domain.times[study.train.start]),
@@ -958,6 +1006,7 @@ def _fit(region, run, epochs, resume):
     if region.fine_tune is not None and ck["best_epoch"] is None:
         first = 0
     for epoch in range(first, epochs + 1):
+        print(f"Starting epoch {epoch}/{epochs}", flush=True)
         t = time.monotonic()
         if epoch == 0:
             lr = 0.0
@@ -971,45 +1020,42 @@ def _fit(region, run, epochs, resume):
                 "max_abs_balance_m3": None,
             }
         else:
-            lr = factor * (0.001 if epoch <= 2 else (0.0008 if epoch <= 4 else 0.0005))
+            lr = factor * learning_rate(epoch)
             for group in optimizer.param_groups:
                 group["lr"] = lr
             with _recurrent_precision(ck):
                 switch = region.pooled_depth_after
-                pooled = switch is not None and epoch > switch
+                pooled = region.pretrain or (switch is not None and epoch > switch)
                 stats = train_epoch(region, optimizer, pooled_depth=pooled)
-                if switch is not None:
+                if region.pretrain or switch is not None:
                     stats["training_scale"] = "pooled_depth" if pooled else "gauge"
+        end_train = time.monotonic()
+        if end_train - t >= 300:
+            print(f"Epoch {epoch}/{epochs} replaying with frozen weights", flush=True)
         evaluation = region.validation()
-        usable = evaluation.metrics[evaluation.metrics.status == "ok"]
-        if usable.empty:
-            raise ValueError("No variable validation observations for model selection")
-        # Compare every epoch on the same gauge-normalized objective.
-        # Constant observations have a defined residual even when NSE is undefined.
-        validation_loss = float(evaluation.metrics.normalized_mse.mean())
-        if not math.isfinite(validation_loss):
-            raise FloatingPointError("Nonfinite validation objective")
+        elapsed = time.monotonic() - end_train
         stats.update(
+            **evaluation.summary(len(region.studies)),
+            training_seconds=end_train - t,
+            validation_seconds=elapsed,
             epoch=epoch,
             compiled=all(compiled),
             routing_device=region.routing_device,
             learning_rate=lr,
-            validation_loss=validation_loss,
-            median_nse=float(usable.nse.median()),
-            scored_gauges=len(usable),
-            loss_gauges=int(evaluation.metrics.normalized_mse.count()),
-            zero_runoff_validation_divides=int(
-                (evaluation.divides.local_runoff_mm == 0).sum()
-            ),
             seconds=time.monotonic() - t,
         )
         ck["history"].append(stats)
-        # Retain gauge-level diagnostics even for epochs that are not exported.
-        ck.setdefault("validation_history", []).extend(
-            {"epoch": epoch, **row} for row in evaluation.metrics.to_dict("records")
-        )
+        # Keep gauge-level scores even when validation did not improve.
+        for key, metrics in (
+            ("fitting_history", evaluation.fitting),
+            ("validation_history", evaluation.metrics),
+        ):
+            ck.setdefault(key, []).extend(
+                {"epoch": epoch, **row} for row in metrics.to_dict("records")
+            )
         ck.update(epoch=epoch, **_training_state(region, optimizer))
         validation = None
+        validation_loss = stats["validation_loss"]
         if validation_loss < ck["best_loss"]:
             ck.update(
                 best_loss=validation_loss,

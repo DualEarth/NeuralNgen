@@ -34,7 +34,7 @@ def branch():
     initial = torch.load(CHECK / "initial.pt", weights_only=True, map_location="cpu")
     if (
         initial["epoch"] != 22
-        or initial["fingerprint"] != region.signature
+        or initial["fingerprint"] != region.input_signature
         or initial["device"] != str(region.device)
         or initial["routing_device"] != str(region.device)
         or initial["cudnn_rnn_precision"] != "ieee"
@@ -47,6 +47,10 @@ def branch():
     torch.cuda.set_rng_state(initial["cuda_rng"], region.device)
     torch.set_rng_state(initial["rng"])
     region.prepare_routing(initial["routing_device"])
+    # This archived unswitched v8 fit used the pooled depth deviation
+    # to set the gauge offsets. Keep its published objective reproducible.
+    pooled_std = region.local.output_std.cpu()
+    region.scales = tuple(s.gauge_scales(pooled_std) for s in region.studies)
     original = region.scales
     pooled = region.pooled_scales()
     coefficients = torch.cat([a / b for a, b in zip(pooled, original)]).square()

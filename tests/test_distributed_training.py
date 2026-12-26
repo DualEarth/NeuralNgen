@@ -872,3 +872,56 @@ def test_signed_negative_outfall_requires_downstream_boundary(case):
     frame.to_csv(path, index=False)
     with pytest.raises(ValueError, match="Reverse flow at free outfall"):
         load_study(case)
+
+
+@pytest.mark.parametrize("filename", ["forcing.csv", "gauge.csv"])
+@pytest.mark.parametrize("malformed", ["wide", "short"])
+def test_malformed_csv_width_cannot_shift_values(case, filename, malformed):
+    path = case.parent / filename
+    lines = path.read_text().splitlines()
+    if malformed == "wide":
+        # With a usecols projection, the extra field silently becomes
+        # rainfall or discharge. The real final column is dropped.
+        for i in range(1, len(lines)):
+            fields = lines[i].split(",")
+            fields.insert(2, "7.5")
+            lines[i] = ",".join(fields)
+    else:
+        lines[6] = lines[6].rsplit(",", 1)[0]
+    path.write_text("\n".join(lines) + "\n")
+    with pytest.raises(ValueError, match="Malformed CSV row"):
+        load_study(case)
+
+
+def test_strict_csv_projection_preserves_metadata_and_blank_flows(case):
+    path = case.parent / "gauge.csv"
+    frame = pd.read_csv(path)
+    frame.loc[1, "discharge_m3s"] = np.nan
+    frame["note"] = "quality, checked\nwith two lines"
+    frame.to_csv(path, index=False)
+    study = load_study(case)
+    assert study.observed[0, 1].isnan()
+    assert study.observed[0, 2].item() == pytest.approx(1.8)
+
+
+@pytest.mark.parametrize("field", ["forcings", "observations"])
+def test_compressed_csv_preserves_width_and_rejects_embedded_nul(case, field):
+    import gzip
+
+    before = load_study(case)
+    cfg = json.loads(case.read_text())
+    original = case.parent / cfg[field]
+    compressed = original.with_suffix(".csv.gz")
+    cfg[field] = compressed.name
+    case.write_text(json.dumps(cfg))
+    compressed.write_bytes(gzip.compress(original.read_bytes()))
+    after = load_study(case)
+    torch.testing.assert_close(before.domain.forcing, after.domain.forcing)
+    torch.testing.assert_close(before.observed, after.observed, equal_nan=True)
+    lines = original.read_text().splitlines()
+    for invalid, message in [(",extra", "Malformed CSV"), ("\x00.5", "NUL")]:
+        changed = lines.copy()
+        changed[1] += invalid
+        compressed.write_bytes(gzip.compress("\n".join(changed).encode()))
+        with pytest.raises(ValueError, match=message):
+            load_study(case)

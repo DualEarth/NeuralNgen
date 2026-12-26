@@ -50,11 +50,48 @@ def _source(run):
     if (
         not selection.get("selection_sha256")
         or selection["epoch"] != best["epoch"]
+        or selection.get("validation_median_nse") != best.get("median_nse")
+        or selection.get("validation_loss") != best.get("validation_loss")
         or not model.fit_signature
         or model.fit_signature != source["fingerprint"]
     ):
         raise ValueError("Selected OWP export does not match study.json")
     return model, source, config, best
+
+
+def _check_fit(run, epochs, model, best):
+    """Bind the selected bundle to the first minimum in the committed record."""
+    saved = torch.load(run / "latest.pt", weights_only=True, map_location="cpu")
+    history = pd.read_csv(run / "history.csv", float_precision="round_trip")
+    if epochs is None:
+        epochs = saved["epoch"]
+    if (
+        type(epochs) is not int
+        or epochs < 1
+        or saved["epoch"] != epochs
+        or not np.isfinite(history.validation_loss).all()
+        or history.epoch.tolist() != list(range(1, epochs + 1))
+        or history.epoch.tolist() != [row["epoch"] for row in saved["history"]]
+        or history.validation_loss.tolist()
+        != [row["validation_loss"] for row in saved["history"]]
+    ):
+        raise ValueError("The training record is incomplete or inconsistent")
+    index = history.validation_loss.idxmin()
+    if (
+        saved["fingerprint"] != model.fit_signature
+        or saved["best_epoch"] != best["epoch"]
+        or saved["best_loss"] != best["validation_loss"]
+        or history.epoch[index] != best["epoch"]
+        or history.validation_loss[index] != best["validation_loss"]
+        or history.median_nse[index] != best["median_nse"]
+        or any(
+            not torch.equal(saved["best_model"][key], tensor)
+            for key, tensor in model.state_dict().items()
+        )
+    ):
+        raise ValueError(
+            "Selected export disagrees with the best validation checkpoint"
+        )
 
 
 def _check_holdout(study, source, config):
@@ -166,6 +203,11 @@ def _inputs(case, study):
 def verify(run, case, output, device):
     with _publish(output) as stage:
         model, source, config, best = _source(run)
+        # New runs keep bundles for all epochs, including those that lost.
+        # Require the underlying training record before seeing the target.
+        retained = source.get("epoch_exports") == "all"
+        if retained:
+            _check_fit(run, None, model, best)
         study = load_study(case)
         _check_holdout(study, source, config)
         _check_attributes(study.domain, config)
@@ -173,6 +215,8 @@ def verify(run, case, output, device):
         files.extend(
             [run / "study.json", run / "best.json", config.parent / "selection.json"]
         )
+        if retained:
+            files.extend([run / "history.csv", run / "latest.pt"])
         files.extend(model.source_files)
         hashes = {str(p.resolve()): _sha256(p) for p in files}
         predicted, balance = _predict(model, study, device)

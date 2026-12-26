@@ -58,8 +58,12 @@ def verify(data, config):
     region = tr._Region(studies, device="cuda")
     region.prepare_routing(required="cuda:0")
     frozen = OWPLSTM.from_owp(config)
-    if region.signature != frozen.fit_signature:
+    if region.input_signature != frozen.fit_signature:
         raise ValueError("Expected an export from the two-basin fit")
+    # This archived unswitched v8 fit used the pooled depth deviation
+    # to set the gauge offsets. Keep its published objective reproducible.
+    pooled_std = region.local.output_std.cpu()
+    region.scales = tuple(s.gauge_scales(pooled_std) for s in region.studies)
     region.local.load_state_dict(frozen.state_dict())
     # cuDNN retains its backward workspace only in training mode.
     region.local.train()

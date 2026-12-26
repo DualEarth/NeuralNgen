@@ -112,6 +112,7 @@ class OWPLSTM(nn.Module):
         self.hidden_size = _positive_int(hidden_size, "hidden_size")
         self.earliest_test_utc: str | None = None
         self.fit_signature: str | None = None
+        self.source_epoch: int | None = None
         self.source_files: tuple[Path, ...] = ()
         for name, value in (
             ("input_mean", input_mean),
@@ -169,8 +170,8 @@ class OWPLSTM(nn.Module):
     ) -> tuple[Tensor, tuple[Tensor, Tensor]]:
         """Return the linear head in mm/h before the deployment clamp.
 
-        Use this for diagnostics. Both training and deployment route the
-        nonnegative output of forward().
+        The pilot's initialization can fit this signed output directly.
+        Routed training and deployment use the nonnegative output of forward().
         """
         if forcing.ndim != 3 or forcing.shape[-1] != 2 or forcing.numel() == 0:
             raise ValueError("Expected forcing [catchment, hour, 2]")
@@ -255,6 +256,7 @@ class OWPLSTM(nn.Module):
             weights[key] = weights.pop(old)
         model.network.load_state_dict(weights, strict=True)
         model.source_files = (path, scaler_path, weights_path)
+        model.source_epoch = epoch
         # The reference OWP layout has no selection record. Older local fits
         # record the time cutoff but predate the model/metadata consistency check.
         record = path.parent / "selection.json"
