@@ -117,7 +117,23 @@ Read `fit/history.csv` and `fit/best.json` first. The `development_probes` direc
 
 The [development record](../development_logs_and_review/distributed_iteration.md) gives the comparison design.
 
-The separate 41-gauge launcher `scripts/train_owp_snow.py` defaults to `runs/owp_snow_distributed_v9`. It uses the same initialization and retains the 30 routed epochs specified by the original plan. Only the short pilot has been exercised with this recipe. The full launcher writes an adjacent `.split.json` file containing the ordered station lists. Keep it with the run when moving a training directory. A changed list stops the launcher before continuation or scoring. The full launcher evaluates the original spatial holdout after fitting using the recorded hydraulic backend.
+The separate 41-gauge launcher `scripts/train_owp_snow.py` defaults to `runs/owp_snow_distributed_v9`. It uses the same initialization and retains the 30 routed epochs specified by the original plan. The 41-gauge version 9 run stopped after six epochs. Its [training diagnostics](../development_logs_and_review/fit_diagnostics.md) cover the fitting interval. The full launcher writes an adjacent `.split.json` file containing the ordered station lists. Keep it with the run when moving a training directory. A changed list stops the launcher before continuation or scoring. The full launcher evaluates the original spatial holdout after fitting using the recorded hydraulic backend.
+
+## Measure the training response at twelve gauges
+
+The [runoff fitting study](../development_logs_and_review/fit_dynamics.md) checks a single set of OWP weights on 276 divides in eleven networks. It uses the prepared OWP snow training manifest, the two California NGIAB cases and three additional coastal training cases under `/data/ngen`. Run from the repository root with a new output path. The analysis dependencies include SciPy. Both the LSTM and channel solver require CUDA for this benchmark.
+
+```sh
+PYTHONPATH=src python -u scripts/verify_training_response.py runs/response_101
+```
+
+The default seed is 101. For the other two repetitions, supply `--seed 902` or `--seed 2026` and a new directory. The two training intervals start on October 1 in 2009 and 2018. Matching by month, day and hour keeps each network's own clock. Each weekly update includes every divide and all available gauge observations. The first stage makes 144 passes. It replays weather chronologically to recover a state for the start of every week, then fits weekly residuals in random order. A fresh state cache is built each pass.
+
+A full Saint-Venant simulation gives a pair of simulated time series at each gauge, the upstream area mean and the routed depth. A nonnegative 48-hour filter fitted to those pairs approximates travel time during 18 refinement passes. Each update recomputes the previous week, clips local runoff at zero, accounts for travel time and scores only the current week. The final evaluation runs the full solver again.
+
+Read `summary.json` and `refined/scores.csv` first. Each row reports one gauge with a finite-hour count, hourly NSE and signed volume bias. A pass requires NSE ≥ 0.5 and absolute volume bias ≤ 25% at that gauge. `runoff/` holds the first replay. Both stage directories contain a model state dictionary and one hourly archive per panel with ordered identifiers, UTC timestamps, observed depth (`y`), local divide depth (`local`), upstream mean (`a`) and routed depth (`q`) in mm/h. `inputs.json` records the sample identity. The two optimization histories and `travel_time.csv` record the steps and filter coefficients. The `*_divides.csv` files show total precipitation, local runoff, runoff ratio and fraction of dry hours per divide. The `direct_*` columns in the score tables measure area-weighted local depth before transport.
+
+This experiment measures how well the model fits its training periods. The regional launcher, model selection and spatial evaluation remain separate. The benchmark writes all files under its new output directory.
 
 ## Train Carmel and Arroyo Seco together
 

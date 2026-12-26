@@ -1,0 +1,4 @@
+scenario,local_day_mm,local_peak_mm_h,routed_day_mm,routed_peak_mm_h,peak_utc_hour,routed_at_observed_peak_mm_h,peak_half_width_h,max_abs_balance_m3,substeps
+delay_replay,11.14848777,1.420155744,9.39955388,1.343411667,20,1.039607546,7,1.091393642e-10,5029
+same_daily_depth_two_hour,11.14848777,5.574243886,11.11252325,4.546959543,17,2.737870295,2,9.313225746e-10,4576
+half_of_rain,35.15272893,10.67143768,34.87696575,8.623428186,17,6.088375682,3,9.313225746e-10,5523

@@ -26,11 +26,11 @@ classifiers = [
 
 [project.optional-dependencies]
 plot = ["matplotlib"]
-analysis = ["matplotlib","neuralhydrology","xarray","scikit-learn","jupyter"]
+analysis = ["scipy", "matplotlib", "neuralhydrology", "xarray", "scikit-learn", "jupyter"]
 distributed = ["bmipy>=2", "netCDF4>=1.6"]
 cuda = ["cuda-bindings>=12.8"]
 terrain = ["rasterio>=1.3", "shapely>=2", "pyproj>=3.4"]
-test = ["pytest", "ruff", "bmipy>=2", "netCDF4>=1.6", "PyYAML>=6", "h5py>=3"]
+test = ["scipy", "pytest", "ruff", "bmipy>=2", "netCDF4>=1.6", "PyYAML>=6", "h5py>=3"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
