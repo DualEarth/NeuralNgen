@@ -192,3 +192,26 @@ def test_cuda_parallel_meshes_match_solo_and_skip_missing_objective():
         grad = gradients(joint)
         assert grad[1] is None
         torch.testing.assert_close(grad, baseline, rtol=0, atol=0)
+
+
+def test_cuda_drag_matches_reference_on_both_sides_of_bankfull():
+    # Paired independent reaches with and without a floodplain stay at their
+    # initial depth over one step. At bankfull the overbank area is zero,
+    # but its clamped derivative still contributes to the velocity gradient.
+    graph = _network(n=6)
+    graph.downstream = [-1] * 6
+    graph.length_m = [500.0] * 6
+    cpu = SaintVenant(graph)
+    gpu = _accelerate(SaintVenant(graph))
+    h = torch.tensor([0.25, 0.25, 1.0, 1.0, 1.25, 1.25], dtype=torch.double)
+    x = torch.zeros((6, 1), dtype=torch.double, requires_grad=True)
+    h.requires_grad_()
+
+    def response(router):
+        out = router(x, ChannelState(h, torch.zeros_like(h)), seconds=1.0)
+        assert out.steps == 1
+        torch.testing.assert_close(out.state.depth, h, rtol=0, atol=0)
+        grad = torch.autograd.grad(out.state.velocity.sum(), (h, x))
+        return out.state.velocity, *grad
+
+    torch.testing.assert_close(response(gpu), response(cpu), rtol=1e-10, atol=1e-14)

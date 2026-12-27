@@ -1,0 +1,5 @@
+path,method,observed,dry,dry_and_zero_grad,wet_and_zero_grad,dry_unmoved,dry_gains,dry_losses,weak,weak_wet,weak_unmoved,short_active,weeks_zero_gradient,momentum_moves,median_momentum_norm
+adam,adam,1221,411,361,0,388,16,18,404,1,383,20,7,7,0.07995672241
+adam,projected,1221,411,361,0,388,20,12,404,1,384,20,7,7,0.07995672241
+projected,adam,1221,106,48,0,60,13,36,98,0,58,26,0,0,
+projected,projected,1221,106,48,0,65,16,29,98,0,62,26,0,0,

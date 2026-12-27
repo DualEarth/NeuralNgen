@@ -1,0 +1,7 @@
+seed,path,observed,missing,short,weak,no_gradient,dry,dry_with_signal,supported,projected,adam
+101,adam,407,9,9,41,31,41,0,357,357,255
+101,projected,407,9,9,27,10,29,2,371,371,241
+902,adam,407,9,9,116,100,120,4,284,284,187
+902,projected,407,9,9,62,35,66,4,337,337,212
+2026,adam,407,9,9,247,230,250,4,156,156,115
+2026,projected,407,9,9,9,3,11,2,389,389,247

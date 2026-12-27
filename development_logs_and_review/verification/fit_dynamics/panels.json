@@ -1,0 +1,185 @@
+{
+  "response_101": {
+    "seed": 101,
+    "runoff_passes": 144,
+    "refinement_passes": 18,
+    "filter_hours": 48,
+    "device": "NVIDIA GB10",
+    "torch": "2.11.0+cu128",
+    "panels": {
+      "mixed": {
+        "fingerprint": "5976a668b5536cf4d7a7c4746a218af3666b91713faa19d159a25e4ca709ca4e",
+        "gauges": [
+          "11451100",
+          "11468500",
+          "11176400",
+          "01137500",
+          "01170100",
+          "09492400"
+        ],
+        "start": "2009-10-01 00:00:00",
+        "hours": 8736
+      },
+      "coast": {
+        "fingerprint": "6988ceccfe079058080302f220f731b2d9e797859f778efa715bdc12324fcf84",
+        "gauges": [
+          "11143250",
+          "11143200",
+          "11098000",
+          "11159200",
+          "11120000",
+          "11111500"
+        ],
+        "start": "2018-10-01 00:00:00",
+        "hours": 8736
+      }
+    }
+  },
+  "response_902": {
+    "seed": 902,
+    "runoff_passes": 144,
+    "refinement_passes": 18,
+    "filter_hours": 48,
+    "device": "NVIDIA GB10",
+    "torch": "2.11.0+cu128",
+    "panels": {
+      "mixed": {
+        "fingerprint": "5976a668b5536cf4d7a7c4746a218af3666b91713faa19d159a25e4ca709ca4e",
+        "gauges": [
+          "11451100",
+          "11468500",
+          "11176400",
+          "01137500",
+          "01170100",
+          "09492400"
+        ],
+        "start": "2009-10-01 00:00:00",
+        "hours": 8736
+      },
+      "coast": {
+        "fingerprint": "6988ceccfe079058080302f220f731b2d9e797859f778efa715bdc12324fcf84",
+        "gauges": [
+          "11143250",
+          "11143200",
+          "11098000",
+          "11159200",
+          "11120000",
+          "11111500"
+        ],
+        "start": "2018-10-01 00:00:00",
+        "hours": 8736
+      }
+    }
+  },
+  "response_2026": {
+    "seed": 2026,
+    "runoff_passes": 144,
+    "refinement_passes": 18,
+    "filter_hours": 48,
+    "device": "NVIDIA GB10",
+    "torch": "2.11.0+cu128",
+    "panels": {
+      "mixed": {
+        "fingerprint": "5976a668b5536cf4d7a7c4746a218af3666b91713faa19d159a25e4ca709ca4e",
+        "gauges": [
+          "11451100",
+          "11468500",
+          "11176400",
+          "01137500",
+          "01170100",
+          "09492400"
+        ],
+        "start": "2009-10-01 00:00:00",
+        "hours": 8736
+      },
+      "coast": {
+        "fingerprint": "6988ceccfe079058080302f220f731b2d9e797859f778efa715bdc12324fcf84",
+        "gauges": [
+          "11143250",
+          "11143200",
+          "11098000",
+          "11159200",
+          "11120000",
+          "11111500"
+        ],
+        "start": "2018-10-01 00:00:00",
+        "hours": 8736
+      }
+    }
+  },
+  "larger_confirm": {
+    "seed": 902,
+    "runoff_passes": 144,
+    "refinement_passes": 18,
+    "filter_hours": 48,
+    "device": "NVIDIA GB10",
+    "torch": "2.11.0+cu128",
+    "panels": {
+      "stress": {
+        "fingerprint": "1d07a23add82e4d3e29a241802b5301d090eac0e93f80fd872f4a210d8cee458",
+        "gauges": [
+          "11451100",
+          "11468500",
+          "11176400",
+          "01137500",
+          "01170100",
+          "09492400",
+          "01169000",
+          "11151300"
+        ],
+        "start": "2009-10-01 00:00:00",
+        "hours": 8736
+      },
+      "dry": {
+        "fingerprint": "070f7aafa379ef1ead61e258bc7d34abe494bea97f1a0d0e8f0e79f3283b7a76",
+        "gauges": [
+          "11143250",
+          "11143200",
+          "11098000",
+          "11159200",
+          "11120000",
+          "11111500",
+          "11128250"
+        ],
+        "start": "2018-10-01 00:00:00",
+        "hours": 8736
+      }
+    }
+  },
+  "longer_confirm": {
+    "seed": 902,
+    "runoff_passes": 144,
+    "refinement_passes": 18,
+    "filter_hours": 48,
+    "device": "NVIDIA GB10",
+    "torch": "2.11.0+cu128",
+    "panels": {
+      "mixed": {
+        "fingerprint": "b8da030f889ede1c0fc1e62fc1bb0fe2f1cc4d30ed8a8840cfedf95901fa9d19",
+        "gauges": [
+          "11451100",
+          "11468500",
+          "11176400",
+          "01137500",
+          "01170100",
+          "09492400"
+        ],
+        "start": "2009-10-01 00:00:00",
+        "hours": 17472
+      },
+      "coast": {
+        "fingerprint": "f78b7b27a4828babc9d0fc62f8c951c0e14dee232dfa1c0cf7aac8f1481a1f15",
+        "gauges": [
+          "11143250",
+          "11143200",
+          "11098000",
+          "11159200",
+          "11120000",
+          "11111500"
+        ],
+        "start": "2020-10-01 00:00:00",
+        "hours": 17472
+      }
+    }
+  }
+}

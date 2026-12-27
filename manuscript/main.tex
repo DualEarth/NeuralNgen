@@ -1,0 +1,85 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,lmodern}
+\usepackage[margin=.93in,top=.93in,bottom=.95in,headheight=23pt,headsep=16pt,footskip=29pt]{geometry}
+\usepackage{microtype,graphicx,xcolor,booktabs,tabularx,caption,titlesec,fancyhdr}
+\usepackage[round,authoryear]{natbib}
+\usepackage{xurl,hyperref}
+\definecolor{ink}{HTML}{142E43}
+\definecolor{teal}{HTML}{006D6A}
+\definecolor{slate}{HTML}{486375}
+\definecolor{rulegray}{HTML}{BACED2}
+\hypersetup{colorlinks=true,linkcolor=teal,citecolor=teal,urlcolor=teal,
+  pdftitle={Distributed LSTM training through channel routing on the NextGen hydrofabric},
+  pdfsubject={Distributed hydrologic modeling and differentiable channel routing},
+  bookmarksnumbered=true,bookmarksopen=true,bookmarksopenlevel=1}
+\urlstyle{same}
+\newcommand{\doi}[1]{\href{https://doi.org/#1}{\nolinkurl{#1}}}
+\newcommand{\phase}[1]{\gdef\currentphase{#1}}
+\phase{Introduction}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\sffamily\small\color{slate}Distributed LSTM training on the NextGen hydrofabric}
+\fancyhead[R]{\sffamily\small\bfseries\color{teal}\currentphase}
+\fancyfoot[L]{\sffamily\footnotesize\color{slate}NeuralNgen\enspace\textbar\enspace Coastal California}
+\fancyfoot[R]{\sffamily\small\bfseries\color{ink}\thepage}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{rulegray}\leaders\hrule height .6pt\hfill}}
+\fancypagestyle{first}{\fancyhead{}\renewcommand{\headrulewidth}{0pt}\renewcommand{\headrule}{}}
+\titleformat{\section}{\sffamily\bfseries\color{ink}\fontsize{16}{18.6}\selectfont}{\thesection}{.65em}{}
+\titleformat{\subsection}{\sffamily\bfseries\color{teal}\fontsize{12}{14.4}\selectfont}{\thesubsection}{.62em}{}
+\titlespacing*{\section}{0pt}{10pt}{6pt}
+\titlespacing*{\subsection}{0pt}{9pt}{4pt}
+\captionsetup{hypcap=false,font={small},labelfont={bf,sf,color=teal},labelsep=period,justification=raggedright,singlelinecheck=false,skip=5pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4.5pt plus 1pt minus 1pt}
+\setlength{\emergencystretch}{1.5em}
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{5pt}
+\newcommand{\flow}{\ensuremath{\mathrm{m^3\,s^{-1}}}}
+\newcommand{\area}{\ensuremath{\mathrm{km^2}}}
+\newcommand{\rate}{\ensuremath{\mathrm{mm\,h^{-1}}}}
+\newcommand{\vol}{\ensuremath{10^6\,\mathrm{m^3}}}
+\newcommand{\code}[1]{{\small\texttt{#1}}}
+\newcommand{\topic}[1]{\textbf{\color{ink}#1}}
+\newcommand{\fig}[3]{\par\smallskip\begin{minipage}{\linewidth}
+\centering\includegraphics[width=\linewidth]{figures/#1.pdf}
+\captionof{figure}{\topic{#2} #3}\label{fig:#1}\end{minipage}\par}
+\newenvironment{blocktable}[2]{\par\smallskip\begin{minipage}{\linewidth}
+\captionof{table}{#2}\label{tab:#1}\small\centering}{\end{minipage}\par\smallskip}
+\newcommand{\pos}[1]{\left[#1\right]_{+}}
+\setlength{\bibsep}{5.2pt}
+\raggedbottom
+\begin{document}
+\thispagestyle{first}
+{\sffamily\bfseries\color{teal}\small HYDROLOGIC MODELING\hspace{.8em}\textbar\hspace{.8em} METHODS AND APPLICATION\par}
+\vspace{4pt}
+{\sffamily\bfseries\color{ink}\fontsize{23.5}{26.5}\selectfont
+Distributed LSTM training through channel routing on the NextGen hydrofabric\par}
+\vspace{4pt}
+{\color{teal}\hrule height 1.2pt}
+\vspace{5pt}
+{\sffamily\bfseries\large\color{teal}Abstract\par}
+Discharge at a gauge integrates runoff from many catchments. We trained a long short-term memory (LSTM) network to estimate hourly runoff from precipitation, air temperature, elevation and slope. A differentiable channel model transported runoff from 81 catchments to two nested gauges on the Carmel River and one on Arroyo Seco near Pasadena, California. We carried recurrent and channel states across weekly windows and updated shared parameters once per window. A second fit used 400 catchments and 13 gauges on 12 rivers. Both fits completed 30 epochs with 6,270 parameter updates each. We verified the training calculation using prescribed residuals, finite differences, water balances and restarts. In the three-gauge fit, a unit standardized error at one gauge contributed one third of the objective despite unequal observation counts. Every reach affected its outlet in a synthetic pulse experiment. The largest relative discrepancy between the computed channel derivative and a centered finite difference was 0.148\%. A seven-day NextGen replay through individual Basic Model Interface instances reproduced batched outlet discharge to within \(6.4\times10^{-7}\)~\flow. Restoring recurrent and hydraulic states after 73 hours reproduced all remaining outputs exactly. On 12 additional networks, grouped and separate GPU calculations returned identical discharges and lateral inflow gradients on 346 reaches.
+
+\section{A gauge constrains the sum of upstream contributions}\label{sec:intro}
+A catchment near a gauge and another several tributaries upstream can receive the same rain yet contribute to discharge at different hours. Training a runoff model on these catchments requires a rule for assigning a downstream error to the places and times that produced it. A channel model can supply such a rule. Its predictive contribution is an empirical question, as argued in a proposed research agenda for hydrology and machine learning \citep{nearing2021role}.
+
+A single LSTM trained across 531 basins learned regional and local rainfall--runoff behavior from meteorology and catchment attributes \citep{kratzert2019}. In NextGen, the hydrofabric defines common spatial units and the Basic Model Interface (BMI) specifies how model components exchange variables \citep{ogden2026nextgen}. Applying a basin-trained LSTM to 1,000 New England subcatchments reproduced the high-flow portion of a regional mean flow-duration curve more closely than its lowest flows \citep{frame2025machine}. Training at the spatial scale of deployment connects the predictions for those units directly to measured river discharge.
+
+Downstream hydrographs have been used to train reach-specific roughness and geometry parameterizations through differentiable Muskingum--Cunge routing \citep{bindas2024}. A convolutional formulation of linear river routing enabled joint optimization of runoff generation and transport \citep{hascoet2026}. Here we hold channel properties fixed and differentiate through a nonlinear hydraulic calculation to adjust the runoff model. An evaluation of withheld extremes found smaller peak errors for a differentiable hydrologic model than for an LSTM in 80\% of events with estimated return periods of at least 50 years \citep{song2026physics}. Peak errors depend on both how much runoff enters the channel and when it reaches each gauge. We separate these calculations by prescribing runoff for the hydraulic tests, then checking the learning and deployment procedures with the same two river networks.
+
+\input{methods}
+\input{codebase}
+\input{results}
+\input{discussion}
+\input{hydraulics}
+\clearpage
+\phase{References}
+\begingroup
+\small
+\raggedright
+\bibliographystyle{plainnat}
+\bibliography{references}
+\endgroup
+\end{document}

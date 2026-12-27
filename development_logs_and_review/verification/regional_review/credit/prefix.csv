@@ -1,0 +1,16 @@
+comparison,week,gradient_max_diff,parameter_max_diff,adam_m_max_diff,adam_v_max_diff,cpu_rng_max_diff
+full,1,0.0,0.0,0.0,0.0,0.0
+full,2,0.0,0.0,0.0,0.0,0.0
+full,3,0.0,0.0,0.0,0.0,0.0
+full,4,0.0,0.0,0.0,0.0,0.0
+full,5,0.0,0.0,0.0,0.0,0.0
+full,6,0.0,0.0,0.0,0.0,0.0
+full,7,0.0,0.0,0.0,0.0,0.0
+full,8,0.0,0.0,0.0,0.0,0.0
+restored,2,0.0,0.0,0.0,0.0,0.0
+restored,3,0.0,0.0,0.0,0.0,0.0
+restored,4,0.0,0.0,0.0,0.0,0.0
+restored,5,0.0,0.0,0.0,0.0,0.0
+restored,6,0.0,0.0,0.0,0.0,0.0
+restored,7,0.0,0.0,0.0,0.0,0.0
+restored,8,0.0,0.0,0.0,0.0,0.0

@@ -11,11 +11,16 @@ from __future__ import annotations
 
 import logging
 import math
+from numbers import Real
 from typing import NamedTuple
 
 import torch
 from torch import Tensor, nn
 from torch.utils.checkpoint import checkpoint
+
+# A small margin prevents repeated end-of-step rejections on rising waves.
+# The default of 1.0 retains the exact clock of archived training runs.
+TRAINING_CFL_FACTOR = 0.995
 
 
 class ChannelState(NamedTuple):
@@ -48,8 +53,17 @@ class SaintVenant(nn.Module):
     courant = 0.4
     dry_depth = 1e-9
 
-    def __init__(self, network, *, cell_length_m: float = 500.0):
+    def __init__(
+        self, network, *, cell_length_m: float = 500.0, proposal_factor: float = 1.0
+    ):
         super().__init__()
+        if (
+            isinstance(proposal_factor, bool)
+            or not isinstance(proposal_factor, Real)
+            or not 0 < proposal_factor <= 1
+        ):
+            raise ValueError("CFL proposal factor must be in (0, 1]")
+        self._proposal_factor = float(proposal_factor)
         if not math.isfinite(cell_length_m) or cell_length_m <= 0:
             raise ValueError("Cell length must be finite and positive")
         self._compiled_step = None
@@ -152,6 +166,11 @@ class SaintVenant(nn.Module):
             contraction, contraction[neighbour]
         )
         self.register_buffer("wave_dx", effective_dx)
+
+    @property
+    def proposal_factor(self) -> float:
+        """Read-only so checkpoint recomputation uses the original proposal."""
+        return self._proposal_factor
 
     def initial_state(self):
         return ChannelState(torch.zeros_like(self.dx), torch.zeros_like(self.dx))
@@ -430,11 +449,14 @@ class SaintVenant(nn.Module):
         transport = torch.zeros_like(lateral)
         steps = 0
         rate = self._rate(h, u)
+        # Only the initial guess changes. Both accepted-state bounds and the
+        # retry rule retain the same hard Courant limit.
+        target = self.proposal_factor * self.courant
         while elapsed < seconds:
             # Bound both ends of a step. Dry channels initially have zero
             # wave speed but a large lateral source can fill them rapidly.
             limit = min(120.0, seconds - elapsed)
-            dt = min(limit, self.courant / max(rate, 1e-12))
+            dt = min(limit, target / max(rate, 1e-12))
             for _ in range(24):
                 if dt <= 0 or steps >= 100000:
                     raise RuntimeError(

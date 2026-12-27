@@ -1,0 +1,302 @@
+\clearpage
+\phase{Methods}
+\section{Two rivers share a runoff model}\label{sec:methods}
+\subsection{Three gauges define the contributing catchments}\label{sec:map}
+We delineated two California river networks on the national NextGen hydrofabric, version 2.2. A \emph{divide} is the incremental land area that supplies a reach. A \emph{nexus} connects incoming reaches to a receiving reach or terminates the modeled network. Starting at each outlet, we followed every incoming path upstream. Each divide enters a basin once. We retained the internal Carmel River gauge as a second observation of the same simulation.
+
+For Figure~\ref{fig:networks}, we projected the divide polygons, flowpaths and selected nexus coordinates to UTM zones 10N and 11N, respectively. We simplified lines and polygon outlines with a 15~m tolerance for display and shaded each polygon by the elevation supplied to the LSTM. The color scale is common to both maps. The distance bars show the different spatial scales.
+
+\fig{networks}{The Carmel gauges sample nested areas.}{White boundaries separate divides. Dark lines follow mapped channels. The numbered points mark the model sections for Robles Del Rio (1), near Carmel (2) and Pasadena (3). Grid north is up.}
+
+\begin{blocktable}{sites}{\topic{Each gauge samples one or more reach ends.} Areas are in \area. The mapped area sums incremental divides. The reported area comes from the station inventory.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lllr rr@{}}
+\toprule
+Gauge & USGS ID & Model section & Divides & Mapped & Reported\\
+\midrule
+1\quad Robles Del Rio & 11143200 & \code{nex-3326496} & 61 & 502.69 & 499.87\\
+2\quad Near Carmel & 11143250 & \code{wb-3326500} & 75 & 640.23 & 639.73\\
+3\quad Pasadena & 11098000 & \code{nex-3333054} & 6 & 42.56 & 41.44\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+At Robles Del Rio, three incoming discharges enter the same receiving reach. Near Carmel, we sampled the end of the main stem above a 2.09~\area{} tributary. At Pasadena the main reach accounts for 35.10~\area. Two tributaries entering above the station account for another 7.46~\area. We summed all three terminal flows at their mapped junction.
+
+\clearpage
+\subsection{Local inputs and discharge share an hourly clock}\label{sec:data}
+We used the NextGen In A Box (NGIAB) data preprocessor to subset the hydrofabric and calculate forcing weights. The NGIAB project packages a community implementation of the NextGen framework and its supporting workflow \citep{patel2025}. We extracted hourly precipitation and 2~m air temperature from the National Oceanic and Atmospheric Administration's Analysis of Record for Calibration (AORC), version 1.1 \citep{aorc2021}. We decoded each annual archive using its time coordinate and scale factors.
+
+Let \(P_k(t+1)\) denote precipitation accumulated over the hour ending at \(t+1\) and \(T_k(t)\) the temperature at the start of that hour in grid cell \(k\). For divide \(r\), let \(w_{rk}\) be the fraction of cell \(k\) intersecting its polygon, evaluated on the regular longitude--latitude grid. We used the same normalized weights for both variables,
+\begin{equation}\label{eq:meteorology}
+ (P_{rt},T_{rt})=
+ \frac{\sum_k w_{rk}\big(P_k(t+1),T_k(t)\big)}{\sum_k w_{rk}} .
+\end{equation}
+A row labeled \(t\) represents \([t,t+1\ \mathrm{h})\) in coordinated universal time (UTC). One millimeter of precipitation during this interval is numerically equivalent to a rate of one \rate. Each of the 81 divides has 50,400 complete input pairs.
+
+The two static inputs are mean elevation in meters and mean land slope in meters per kilometer. For the prepared v2.2 attributes, we used \(0.01\,e\) for the stored elevation \(e\) and \(10\tan(\pi s/180)\) for the stored slope field \(s\). NGIAB interprets the tangent of this stored angle as centimeters of rise per meter, which gives the factor 10 for meters per kilometer. Channel bed slope is a separate reach property. Elevations span 79 to 1,151~m in the Carmel network and 786 to 1,360~m in Arroyo Seco.
+
+The U.S. Geological Survey (USGS) provides instantaneous discharge and approval flags in its continuous water data archive \citep{usgs}. We retained approved, unqualified, nonnegative values of parameter 00060 in cubic feet per second. We averaged the four readings at minutes 00, 15, 30 and 45 and multiplied by \(0.3048^3\) to obtain \(y_{gt}\) in \flow{} at gauge \(g\). An hour entered the objective only when all four readings were present and valid. During gaps, the weather continued to advance both the runoff and channel models.
+
+\begin{blocktable}{time}{\topic{Four years of discharge inform parameter updates.} Counts refer to valid gauge hours. Dates include the first and last calendar months. State initialization uses weather alone.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrr@{}}
+\toprule
+Use & Period (UTC) & Hours & Robles & Near Carmel & Pasadena\\
+\midrule
+Spin-up & Sep 2018 & 720 & \multicolumn{3}{c}{Weather only}\\
+Training & Oct 2018 to Sep 2022 & 35,064 & 34,932 & 34,033 & 34,384\\
+Validation & Oct 2022 to Sep 2023 & 8,760 & 8,658 & 8,662 & 8,688\\
+Test & Oct 2023 to May 2024 & 5,856 & 5,776 & 5,280 & 5,856\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+\subsection{A fixed split separates fitting from model selection}\label{sec:fits}
+We fitted one set of parameters to the three gauges in Table~\ref{tab:sites}. The two river networks share a calendar. Training hours supply the input and discharge statistics. Validation hours determine the selected epoch. The last eight months provide a separate interval for time-forward evaluation. The numerical tests below use explicit, independent checks of flow continuity, parameter sensitivities, state transfer and deployment. We used a separate set of watersheds to check network independence before regional training.
+\clearpage
+\subsection{One LSTM estimates a separate depth for every divide}\label{sec:lstm}
+An LSTM retains information across time through an internal memory state \citep{hochreiter1997}. We used the Office of Water Prediction (OWP) architecture. At hour \(t\), divide \(r\) receives the vector \((P_{rt},T_{rt},E_r,S_r)\), where \(E_r\) is mean elevation and \(S_r\) is land slope. We standardized each component by subtracting its training mean and dividing by its population standard deviation. Each divide-hour has equal weight in the weather statistics. Each divide appears once in the terrain statistics. We repeated the two standardized terrain features at every hour.
+
+To set the scale of the output, we expressed discharge at each gauge as an equivalent depth rate. Let \(A_g\) denote the total mapped upstream area in \area. The observed depth rate is \(d_{gt}=3.6y_{gt}/A_g\) in \rate. We pooled the valid training values of \(d_{gt}\) across gauges and calculated their mean \(\mu_d\) and population standard deviation \(\sigma_d\). A nested pair supplies two values in an hour when both gauges report. These moments set the scale and offset of the linear readout. The discharge comparison takes place downstream after routing.
+
+\begin{blocktable}{scaling}{\topic{The joint fit uses a common transformation across divides.} The output row describes the equivalent depth at the gauges.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrr@{}}
+\toprule
+Quantity & Unit & Mean & Standard deviation\\
+\midrule
+Hourly precipitation & \rate & 0.08663 & 0.68072\\
+Air temperature & K & 287.375 & 7.098\\
+Elevation & m & 650.92 & 305.43\\
+Land slope & \(\mathrm{m\,km^{-1}}\) & 287.04 & 116.97\\
+Equivalent runoff & \rate & 0.011173 & 0.039382\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+Let \(x_t\) be the standardized input to one divide. We suppress the divide index below. The LSTM has one layer with hidden vector \(h_t\) and memory vector \(c_t\), each of length 126. Split the affine transformation into four equal blocks,
+\begin{equation}
+ (a^i_t,a^f_t,a^c_t,a^o_t)=W_x x_t+b_x+W_h h_{t-1}+b_h .
+\end{equation}
+With logistic sigmoid \(\sigma\), elementwise multiplication \(\odot\), and candidate memory \(\tilde c_t\), the state update is
+\begin{align}
+ i_t&=\sigma(a^i_t),\quad f_t=\sigma(a^f_t),\quad
+ \tilde c_t=\tanh(a^c_t),\quad o_t=\sigma(a^o_t),\\
+ c_t&=f_t\odot c_{t-1}+i_t\odot\tilde c_t,\qquad h_t=o_t\odot\tanh(c_t).
+\end{align}
+We initialized the input and recurrent forget-gate biases to 0 and 3, respectively. During fitting, \(D\) drops each readout input with probability 0.1 and scales retained values by \(1/0.9\). During spin-up and evaluation \(D\) is the identity. The readout is
+\begin{equation}\label{eq:local}
+ z_{rt}=w^\top D(h_t)+b,\qquad R_{rt}=\pos{\mu_d+\sigma_d z_{rt}}, \qquad [x]_+=\max(0,x).
+\end{equation}
+The same \(4(126)(4+126+2)+127=66{,}655\) trainable parameters apply everywhere. Each divide keeps its own \(h_t\) and \(c_t\). Thus the model can respond differently to the same rain at two sites through the terrain inputs and the accumulated weather history.
+
+\clearpage
+\subsection{Channel flow connects each divide to its gauges}\label{sec:flow}
+For incremental area \(a_r\) in \area, the mean lateral discharge from the divide during hour \(t\) is
+\begin{equation}\label{eq:lateral}
+ q_{rt}=\frac{a_rR_{rt}}{3.6}\quad(\flow).
+\end{equation}
+One millimeter across one square kilometer supplies 1,000~\(\mathrm{m^3}\) over 3,600~s. For example, a 10~\area{} divide producing 0.36~\rate{} adds 1~\flow{} to its reach. The water from upstream divides is already in the channel calculation. Using the incremental area in Eq.~\eqref{eq:lateral} counts each local source once.
+
+We approximated one-dimensional Saint-Venant flow with a staggered finite-volume scheme. For cross-sectional area \(A\), velocity \(u\), bed elevation \(z_b\), flow depth \(H\), lateral inflow per length \(q_\ell\) and gravitational acceleration \(g_0\), the governing balances in a uniform reach are
+\begin{align}
+ \partial_t A+\partial_x(Au)&=q_\ell,\\
+ \partial_t u+u\,\partial_x u
+ &=-g_0\partial_x(z_b+H)-g_0 C(H)u|u|-\frac{q_\ell u}{A}.
+\end{align}
+The lateral water enters with zero along-channel momentum. The resistance \(C\) uses the combined Manning conveyance of the main channel and floodplain. We fixed bed slopes, dimensions and roughness from the hydrofabric. Each reach of length \(L_r\) contains \(\lceil L_r/(500~\mathrm{m})\rceil\) equal cells. The Carmel network spans 388.12~km in 811 cells. Arroyo Seco spans 32.68~km in 68 cells.
+
+The solver stores water volume at cell centers and signed velocity on downstream faces. Each substep distributes \(q_{rt}\) uniformly among the cells of reach \(r\). Interior faces allow reversal under an adverse water-surface gradient. At a confluence the receiving cell accepts the sum of incoming fluxes and its depth enters the pressure gradient on each incoming face. At an external outlet we use the local bed slope, zero depth gradient and outward flow. Appendix~\ref{app:hydraulics} gives the numerical update, including the wetting rule and adaptive time step.
+
+Let \(F_g\) be the set of faces at gauge \(g\). We accumulate signed volumes over substeps \(k\) of duration \(\delta_k\) seconds, with \(\sum_{k\in t}\delta_k=3600\). For face flux \(Q_{ik}\), the observation operator is
+\begin{equation}\label{eq:obs}
+ \widehat y_{gt}=\frac{1}{3600}\sum_{k\in t}\delta_k\sum_{i\in F_g} Q_{ik}.
+\end{equation}
+A flow sampled at Robles Del Rio continues through the lower Carmel network. The upper gauge therefore constrains water that can also affect the downstream error hours later. At Pasadena each of the three terminal faces drains independently. Their sum represents the gauged catchment.
+
+\subsection{The spatial batch contains the full upstream network}\label{sec:batch}
+For \(D_b\) divides in basin \(b\) and \(L\) hours, forcing has shape \(D_b\times L\times2\), terrain has shape \(D_b\times2\) and the runoff array has shape \(D_b\times L\). A fixed upstream-to-downstream index links each row to its reach and recurrent states. The joint fit advances 75 rows for Carmel and six for Arroyo Seco over the same hours. The two simulations exchange information through the weights that their gradients update. Each has its own water and memory states.
+
+\clearpage
+\subsection{Each gauge contributes one term to the objective}\label{sec:objective}
+Let \(M_g\) contain the training hours with valid observations at gauge \(g\), \(N_g=|M_g|\), and \(G\) be the number of gauges. The residual scale uses a gauge-specific standard deviation with an additive stabilization term. A related basin-normalized objective was used in regional rainfall--runoff training \citep{kratzert2019}. Here the stabilizer varies with the training population. We compute the population standard deviation \(\sigma_g\) of \(d_{gt}\) over \(M_g\), add one tenth of the pooled depth standard deviation, and convert to discharge,
+\begin{equation}\label{eq:scales}
+ s_g = \frac{A_g}{3.6}(\sigma_g+0.1\sigma_d).
+\end{equation}
+For Robles Del Rio, near Carmel and Pasadena, \(s_g\) equals 6.8600, 6.3591 and 0.51334~\flow, respectively. The same absolute discharge error thus has greater weight at the smaller Pasadena catchment. The loss over the training record is
+\begin{equation}\label{eq:loss}
+ \mathcal L=\frac{1}{G}\sum_{g=1}^{G}\frac{1}{N_g}
+ \sum_{t\in M_g}\left(\frac{\widehat y_{gt}-y_{gt}}{s_g}\right)^2.
+\end{equation}
+Each gauge receives one third of the nominal weight. Together the two Carmel gauges receive two thirds. This weighting answers a question about fit at measurement locations. It also treats correlated errors at two sections of one river as separate observations.
+
+Divide the record into \(W\) windows with index sets \(I_w\). The objective passed to the optimizer at update \(w\) is
+\begin{equation}\label{eq:chunk}
+ \ell_w=\frac{W}{G}\sum_g\frac{1}{N_g}
+ \sum_{t\in I_w\cap M_g}\left(\frac{\widehat y_{gt}-y_{gt}}{s_g}\right)^2 .
+\end{equation}
+At fixed predictions, \(W^{-1}\sum_w\ell_w=\mathcal L\). The denominator \(N_g\) gives every valid hour at a particular gauge the same weight even when most observations in a window are missing. One hour in a sparsely observed window therefore has the same coefficient as one in a complete window. When a basin has an empty mask throughout a window, its states still advance. Only basins with observations contribute derivatives.
+
+\subsection{The channel derivative links earlier runoff to later errors}\label{sec:derivative}
+Let \(J_{gt,rk}=\partial\widehat y_{gt}/\partial q_{rk}\) denote the sensitivity of the routed flow at hour \(t\) to a lateral input at hour \(k\), with accepted substep durations held fixed. For \(k\in I_w\), causality gives
+\begin{equation}\label{eq:back}
+ \frac{\partial\ell_w}{\partial R_{rk}}=
+ \frac{a_r}{3.6}\frac{2W}{G}
+ \sum_g \frac{1}{N_g s_g^2}
+ \sum_{\substack{t\in I_w\cap M_g\\t\geq k}}
+ (\widehat y_{gt}-y_{gt})\,J_{gt,rk}.
+\end{equation}
+A zero observation weight at hour \(k\) still permits sensitivity through a later measurement. A divide in a different river has zero hydraulic sensitivity to that gauge. The reverse calculation evaluates the weighted sum in Eq.~\eqref{eq:back} directly. It then propagates through the output scale, the nonnegative runoff constraint and the recurrent states. A strictly negative depth before clipping has zero local derivative. We therefore counted windows with all depths equal to zero and updates with zero parameter-gradient norm.
+
+\clearpage
+\subsection{State persists across weekly optimizer updates}\label{sec:windows}
+A training epoch starts with zero recurrent states, dry channels and zero velocities. We integrated September 2018 with the current weights and with dropout and gradient recording disabled. This 720-hour spin-up initializes the first training hour. We then processed the \(T=35{,}064\) fitting hours in their original order. Indexing from the first training hour with a maximum sequence length of 168 hours gives
+\begin{equation}
+ W=\left\lceil T/168\right\rceil=209,\quad b_w=\lfloor wT/W\rfloor,\quad
+ I_w=[b_{w-1},b_w),\qquad w=1,\ldots,W .
+\end{equation}
+The division gives 48 windows of 167 hours and 161 windows of 168 hours. The longest and shortest updates thus differ by one hour.
+
+\topic{Within a window,} we advanced the LSTM in the fixed basin order, converted depths to lateral flow and dispatched the two channel calculations. We summed the gauge contributions in Eq.~\eqref{eq:chunk} and accumulated one gradient vector \(v\) for the shared parameters. We clipped its Euclidean norm to 1 by multiplying by \(1/\max(1,\lVert v\rVert_2)\), up to numerical tolerance. Adam updated the weights using running estimates of first and second gradient moments \citep{kingma2015}. We used \(\beta_1=0.9\), \(\beta_2=0.999\) and \(\epsilon=10^{-8}\). The learning rate was \(10^{-3}\) in epochs 1 and 2, \(8\times10^{-4}\) in epochs 3 and 4 and \(5\times10^{-4}\) thereafter. We fixed the initialization and dropout seed at 101.
+
+\topic{At each boundary,} we retained the final hidden vectors, memory vectors, water depths and velocities. We detached all four from the computation graph. For a window transition \(\Phi\), parameter vector \(\theta_w\) and initial state \(S_w\), the next state is
+\begin{equation}
+ S_{w+1}=\operatorname{stopgrad}\!\left(\Phi_{\theta_w}(S_w,X_w)\right).
+\end{equation}
+The next window uses this numerical state, generated under \(\theta_w\), with the updated weights \(\theta_{w+1}\). Thus a storm near the end of one week can influence flows in the next. The gradient of the second week's loss ends at its initial state. The sequence length sets the differentiation interval. The forward simulation retains memory across the entire epoch.
+
+\subsection{Validation rebuilds states with a single set of weights}\label{sec:selection}
+At the end of each epoch, we froze the parameters, disabled dropout and replayed the preceding 35,784 hours of weather from zero state. We simulated all validation hours continuously. We used Eq.~\eqref{eq:loss} with the validation mask and validation counts and retained the training values of \(s_g\). We selected one export for all gauges by the minimum mean validation loss. Test initialization follows the same procedure with 44,544 hours of preceding weather. Validation and test discharge enter scoring after simulation.
+
+For spatial transfer we separate the complete upstream graph of the new station from all fitting and selection graphs. The selected model retains its original input and output scaling constants. Weather from the new basin initializes its own states. The 49,680 hours following spin-up span the training, validation and test dates of the source basins. The final 5,856 hours hold out both the basin and the period.
+
+\clearpage
+\subsection{Synthetic pulses test the channel derivatives}\label{sec:diagnostic}
+We tested sensitivity to runoff independently of neural parameter initialization. Each channel network started dry. For reach index \(r\), starting at zero in network order, and hours \(t=0,\ldots,71\), let \(v=t-(r\bmod 6)\). We prescribed the depth rate
+\begin{equation}
+ R_{rt}=0.01+0.7\exp[-(v-7)^2/30]+1.3\exp[-(v-34)^2/8]\quad(\rate).
+\end{equation}
+The six offsets stagger arrival times. The broad first pulse and sharper second pulse produce changes in depth, velocity and computational time step. We converted depths to lateral flows \(q\) using Eq.~\eqref{eq:lateral}, summed the terminal discharges \(Q_t\) and calculated \(Q_*=\max_t Q_t\) from the unperturbed run. We held \(Q_*\) fixed in the scalar diagnostic
+\begin{equation}
+ F(q)=\frac{1}{72}\sum_{t=0}^{71} [1+\sin(t/3)](Q_t/Q_*)^2 .
+\end{equation}
+The time-dependent weight makes the diagnostic sensitive to the distribution of discharge over the event. We calculated the reverse derivative \(D=\langle\nabla_q F,p\rangle\) for each of three perturbations. Their entries were \(p_{rt}=q_{rt}\) for a change in overall amplitude, \(q_{rt}\exp[-(v-34)^2/8]\) for a change in the second pulse, and \(q_{rt}\cos(r)\) for spatial redistribution of the perturbation signs. We compared each with the centered difference
+\begin{equation}
+ D_\eta=\frac{F(q+\eta p)-F(q-\eta p)}{2\eta},\qquad
+ e_\eta=100\frac{|D-D_\eta|}{\max(|D|,|D_\eta|,\epsilon_{64})},
+\end{equation}
+using \(\eta=10^{-3},10^{-5}\) and double-precision machine epsilon \(\epsilon_{64}\). We ran all six comparisons on the CPU and GPU for each river. The reverse calculation fixes the accepted substep durations. The perturbed forward runs each adapt their own durations. Figure~\ref{fig:derivatives} plots the larger \(e_\eta\) across devices for each direction and step size. Smaller values indicate closer agreement. We also compared the two reverse derivatives directly and counted reaches with at least one nonzero hourly derivative.
+
+\subsection{Volume accounting checks every reach and hour}\label{sec:balance}
+For storage change \(\Delta V_r\), upstream input \(I_r\), local input \(V^{\rm lat}_{rt}=3600q_{rt}\) and signed export \(O_r\), all in \(\mathrm{m^3}\), the reach residual is \(\Delta V_r+O_r-I_r-V^{\rm lat}_{rt}\). Internal transfers cancel in the network sum. The independent network check uses total storage change plus terminal export less the sum of local inputs. We recomputed volume from depths and channel geometry on the host. The solver requires the absolute reach residual to be within \(10^{-6}+10^{-10}(|O_r|+|I_r|+V^{\rm lat}_{rt})\) and the absolute network residual to be within \(10^{-6}+10^{-10}\max_r|O_r|\), in cubic meters.
+
+We recorded the largest absolute hourly network residual across each synthetic run and each training epoch. A small residual means the computed channel storage and fluxes account for the runoff supplied by the LSTM. The separate question of how much runoff the land generates requires observations.
+
+
+\clearpage
+\subsection{Mesh refinement tests the runoff derivatives}\label{sec:refinement}
+We repeated the two-pulse experiment with maximum cell lengths of 1,000, 500, 250 and 125~m. We held the reach lengths, terrain, channel cross sections, prescribed hourly depths and initial conditions fixed. The number of cells on a reach changed, so each cell received a different share of the same total lateral input. The adaptive hydraulic clock responded to the new cell lengths.
+
+Let \(Q^{(\Delta)}\) be the vector of 72 hourly outlet discharges for a maximum cell length of \(\Delta\) meters. Let \(G^{(\Delta)}\) collect the partial derivatives of \(F\) with respect to all reach-hour lateral discharges. Every calculation used the same \(Q_*\), the peak from the 125~m simulation. We compared the coarser runs with this fine-grid reference using two relative distances,
+\begin{equation}
+ e_Q(\Delta)=100\frac{\|Q^{(\Delta)}-Q^{(125)}\|_1}{\|Q^{(125)}\|_1},\qquad
+ e_G(\Delta)=100\frac{\|G^{(\Delta)}-G^{(125)}\|_2}{\|G^{(125)}\|_2}.
+\end{equation}
+The first distance expresses the cumulative absolute flow difference as a percentage of the reference outlet volume. The second measures changes in the magnitude and direction of the runoff gradient across the entire network. The comparison assesses sensitivity to resolution within the channel model.
+
+\subsection{Weight perturbations exercise the full training calculation}\label{sec:weights}
+We identified the wettest training window for each basin by summing hourly precipitation at each divide and averaging the totals with weights \(a_r/\sum_k a_k\). Each selected interval was then used to simulate both basins and evaluate the joint loss. For this controlled test we initialized the two models from the epoch 9 export, replayed the 720 hours immediately preceding the interval and fixed those initial states during perturbation. We disabled dropout to make each loss evaluation repeatable.
+
+We tested the recurrent layer and the linear readout separately. For parameter block \(\theta\) and gradient \(g_\theta\) returned by reverse differentiation, the unit direction was \(p=g_\theta/\|g_\theta\|_2\). We evaluated
+\begin{equation}
+ d_\eta=\frac{\ell_w(\theta+\eta p)-\ell_w(\theta-\eta p)}{2\eta}
+ \quad\text{and}\quad
+ e_\theta(\eta)=100\frac{\left|d_\eta-\|g_\theta\|_2\right|}{\max(|d_\eta|,\|g_\theta\|_2)} .
+\end{equation}
+For each block we used \(\eta\in\{10^{-3},5\times10^{-4},2\times10^{-4},10^{-4}\}\). We repeated the test with TensorFloat-32 (TF32) arithmetic allowed and disabled in the GPU recurrent library. Parameters remained in single precision, and the readout used single-precision matrix multiplication in both tests. The channel solver used double precision. Figure~\ref{fig:precision} shows the relative difference for each perturbation. Smaller differences indicate closer agreement between the computed gradient and the measured change in the routed objective.
+
+This test includes the runoff constraint, the conversion to lateral discharge, the time sequence of hydraulic updates, the observation masks and the gauge weights. We recorded how many divide-hour predictions changed between zero and positive runoff across each pair of perturbations.
+
+\clearpage
+\subsection{Controlled residuals test gauge weighting and updates}\label{sec:masktest}
+For one gauge at a time, we set predictions to \(y_{gt}+s_g\) on every valid training hour. We set predictions equal to measurements at the other two gauges. For each case we evaluated the production loss on all 209 windows, combined the two basins with their gauge weights and averaged the window losses. A uniform scaled error of one at a single gauge should give \(1/G\). Differences from that value would reveal an error in gauge weighting or in the normalization of incomplete windows.
+
+For Figure~\ref{fig:optimization}, we counted optimizer steps at which the Euclidean norm of the shared gradient exceeded 1 before clipping, and those at which the norm was exactly zero. Each step contributes at most one count to either series. Separately, for each basin and window with at least one usable gauge observation, we counted an occurrence when all divides produced zero runoff for all hours. The other basin can still supply a gradient. A zero norm describes the current gradient. Stored Adam moments can still change parameters. We also counted divides with zero total runoff over the complete validation year after each epoch.
+
+\subsection{Restart and data perturbations test state isolation}\label{sec:repro}
+We exercised four runs on a small two-basin fixture with four divides and three gauges. Each run had two epochs, each with three chronological windows of two, three and three hours. We crossed two factors. The first was uninterrupted fitting or restart from the epoch-one checkpoint. The second was the original test data or a perturbation applied to every test hour in both rivers. We added 100~\flow{} to test discharge, 25~\rate{} to precipitation and 25~K to temperature. All training and validation inputs remained fixed.
+
+We compared the final and selected parameter tensors, Adam state, random generator state and selection statistics against the uninterrupted control. We compared the validation discharge, divide and metric tables byte for byte. In a separate transfer test we set all held-out observations, including gaps, to 200~\flow{} while replaying fixed forcing and fixed weights. We compared the resulting predictions and challenged the spatial exclusion check with intersecting divide, reach and nexus identifiers. We also submitted each source basin as a proposed holdout.
+
+\subsection{The BMI replay tests the exported runoff calculation}\label{sec:bmimethod}
+We fixed the export at epoch 9 of the joint fit. One CPU thread simulated 1--7 February 2024 UTC from zero recurrent states and dry channels. For each river we ran the full 168 hours in one batched call and independently advanced one Python BMI instance per divide in hourly steps. We passed the BMI depths and local discharges through the NextGen catchment file interface and routed the resulting lateral inputs. We repeated the hourly run with a restart after 73 hours. We serialized each instance, saved the hydraulic states separately, restored new instances at 01:00 UTC on 4 February and advanced the remaining 95 hours.
+
+For each output \(X\), we computed \(\max_{r,t}|X^{(1)}_{rt}-X^{(2)}_{rt}|\) using matching indices in the two runs. We compared local depth, local discharge and routed discharge over all divides or reaches. For the outlet we first summed all terminal discharges at each hour. The batched comparison tests the interface and arithmetic. The split comparison tests the ability to resume at a particular point in the hydrograph.
+
+NextGen 0.3.0 hosted the same BMIs with embedded Python 3.13.12. We ran one continuous and two checkpoint-linked processes per basin. The external router restored its own state at the split. We compared native results with both the direct and Python BMI runs.
+\clearpage
+\subsection{Independent coastal networks test spatial batching}\label{sec:regional}
+We applied the same preprocessing workflow to a pool of coastal California stations. For each station we traced the upstream network from the mapped reach end or its receiving junction and checked its area against the USGS station inventory. We required an absolute area discrepancy of at most 5\%, at least 80\% valid hourly discharge in each of the three calendar partitions, and variable observations in each partition. We evaluated the candidate sites before using any model predictions at those stations.
+
+For Figure~\ref{fig:coverage}, we computed the signed area discrepancy as \(100(A_g/A_g^{\rm USGS}-1)\), converting square miles to \area{} by multiplication by \(1.609344^2\). A positive value indicates greater mapped area. For each period, we divided the number of hours with four accepted samples by the number of calendar hours and multiplied by 100. We plotted all three coverage values separately because the full record can conceal a gap in a single year.
+
+We projected the station locations and network geometry to CONUS Albers (EPSG 5070). We measured the shortest distance from each station to any terminal flowpath and the straight-line distance to the modeled outlet point. We checked the polygon area of each divide against its incremental area field, tested polygon unions for intersection and compared the identifier sets of separate networks. The polygon comparisons used a roundoff allowance of \(10^{-3}\)~\(\mathrm{m^2}\).
+
+We then applied the synthetic pulses of Section~\ref{sec:diagnostic} to the additional networks. We ran each network separately on the GPU and repeated the simulation in groups ordered by station number. The grouped scalar objective was the sum of the individual \(F\) values. A basin contributes only to its own term. We tested the resulting gradients with respect to every hourly lateral input against the separate runs. We also compared hourly reach discharges, accepted step counts and final depths and velocities.
+
+\subsection{Fixed predictions isolate variation in the gauge records}\label{sec:periods}
+The regional fit added Lopez Creek and nine other networks to the original two. For each of the 13 gauges we averaged precipitation over upstream divides by area, then over all hours in each period. We averaged discharge over valid hours. For Figure~\ref{fig:periods}a we divided the validation mean by the training mean of each variable. A ratio above 1 indicates a larger validation mean.
+
+For Figure~\ref{fig:periods}b we set every prediction to zero in Eq.~\eqref{eq:chunk}. At each window we divided the cumulative loss by the total over all 209 windows. Steep increases identify the dates contributing most to this reference loss. We also applied an equal error in equivalent depth at every valid gauge hour. The resulting share of the loss at gauge \(g\) equals \((A_g/s_g)^2/\sum_j(A_j/s_j)^2\).
+
+\subsection{A paired continuation isolates the residual scale}\label{sec:paired}
+We saved the 12-network fit at the end of epoch 22. We ran epochs 23 and 24 twice with the same starting parameters, Adam moments, random states, order of inputs and observation masks. The first branch retained Eq.~\eqref{eq:scales}. The second divided training residuals by
+\begin{equation}
+ s_g^{\rm pool}=A_g\sigma_d/3.6.
+\end{equation}
+This denominator gives equal coefficients to equal depth errors at different gauges. Counts \(N_g\), state handling, clipping and learning rates remained fixed. We recomputed the original validation loss of each branch using Eq.~\eqref{eq:scales} at both epochs. The percentage change was \(100(\mathcal L_{\rm pool}/\mathcal L_{\rm original}-1)\) on the validation hours. A decrease indicates smaller standardized discharge errors under a common evaluation rule.
+
+\clearpage
+\subsection{A reserved basin tests the complete prediction procedure}\label{sec:transfer}
+The spatial test uses the same hourly calendar as the fitting networks. The first fit comprised Carmel River and Arroyo Seco near Pasadena. We reserved Lopez Creek near Arroyo Grande for its first evaluation. For each subsequent fit we added the preceding reserve and initialized a new model from seed 101. The second fit also included nine other independent networks. Table~\ref{tab:sequence} gives the three completed tests. Station selection used geography, record coverage and mapped drainage area. We screened 19 candidate gauges with a direct hydrofabric association. Twelve met the criteria in Section~\ref{sec:regional}.
+
+\begin{blocktable}{sequence}{\topic{Every round reserves a different network.} The group of nine added in round 2 comprises USGS stations 11111500, 11114495, 11120000, 11128250, 11148900, 11151300, 11152000, 11159200 and 11160500. Rounds after the first depend on the previous decision.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrll@{}}
+\toprule
+Round & Fit networks & Fit gauges & Reserved river or creek & USGS ID\\
+\midrule
+1 & 2 & 3 & Lopez Creek & 11141280\\
+2 & 12 & 13 & Salsipuedes Creek & 11132500\\
+3 & 13 & 14 & Big Sur River & 11143000\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+
+Each fit used 30 epochs. The first two fits used gauge-specific training and validation scales throughout. Before the second transfer, we used the paired comparison in Section~\ref{sec:paired} to set the training protocol for round 3. The third fit used \(s_g\) through epoch 22, then \(s_g^{\rm pool}\) for eight epochs. We retain the original \(s_g\) for validation throughout. We reconstruct the validation criterion from the mean across gauges of the squared ratio of root mean square error to \(s_g\). The minimum determines the checkpoint.
+
+We checked the number of epochs, training devices, updates and the maximum absolute hourly volume residual over all training networks. At the selected epoch we counted divides with zero runoff over the full validation year. These checks distinguish a completed optimization from a simulation in which every divide contributed water during validation.
+
+We verify the graph identifiers, model signature and dates before transfer. We independently match the hourly predictions to the USGS archive by station and time and repeat both score calculations. We compare the saved and reconstructed statistics for each source period and the full spatial holdout. We take the largest absolute difference for each statistic. For valid hours \(M\), let \(\bar y_M\) denote mean measured discharge. We calculate hourly efficiency relative to this constant prediction \citep{nash1970}. We also calculate signed volume bias,
+\begin{equation}
+ E=1-\frac{\sum_{t\in M}(\widehat y_t-y_t)^2}{\sum_{t\in M}(y_t-\bar y_M)^2},
+ \qquad B_V=100\frac{\sum_{t\in M}(\widehat y_t-y_t)}{\sum_{t\in M}y_t}.
+\end{equation}
+The operational stopping rule requires \(E\geq0.5\) and \(|B_V|\leq25\%\) on the full spatial holdout. For the first two transfers, failure of either condition admitted the evaluated basin to the next fit. The series closed after the third transfer. The experiment record retains every attempt and its original decision.
+
+\clearpage
+\subsection{Native grid cells and daily records check the hourly inputs}\label{sec:inputs}
+After all three spatial tests, we audited the 14 networks represented across the fitting and reserved sets. The audit included the four fitting years and the validation year. We compared the prepared temperature values with the instantaneous source series and the precipitation with the corresponding one-hour accumulations. Within each network and year starting 1 October, we identified the hour of largest area-weighted precipitation. We independently intersected each divide polygon with the native AORC grid cells in longitude and latitude. For each variable we divided the sum of cell values times intersection areas by the sum of those areas. We retained the largest absolute difference from the prepared value over all divides and selected hours.
+
+The USGS daily series provides a second time aggregation of discharge \citep{usgs}. We compared it with the hourly series at 15 gauges. We used fixed Pacific standard time (UTC minus eight hours) and retained whole days within each UTC partition. This gave 1,460 days on the fitting calendar and 364 on the validation calendar per gauge. For days with all 24 accepted hours and an approved, unqualified daily mean, we compared the arithmetic mean of the hourly values with the published daily mean. In each period at each gauge we calculated the Pearson correlation and the percentage difference between the sums of the two series, using the published sum as denominator.
+
+For Figure~\ref{fig:flow_coverage}, we included every complete calendar day in the fitting period, with qualified and unqualified approved daily means. Let \(D\) be this set of days, \(n_d\) the number of accepted hours on day \(d\), \(M_d\) their indices and \(Y_d\) the published daily mean. We calculated percentages of usable hours and represented volume,
+\begin{equation}
+ H(D)=100\,\frac{\sum_{d\in D}n_d}{24|D|},\qquad
+ V(D)=100\,\frac{\sum_{d\in D}\sum_{t\in M_d}y_t}{24\sum_{d\in D}Y_d}.
+\end{equation}
+We repeated \(H\) for days when \(Y_d\) exceeded the gauge's 95th percentile of fitting daily means. We ordered the stations by this percentage. Smaller values on high-flow days indicate more missing observations during large events. The daily series supplies a volume reference. Each hourly loss still uses the original mask.
+
+\subsection{The readout weights bound the local runoff rate}\label{sec:capacity}
+At inference, \(h_t\) in Eq.~\eqref{eq:local} has components between \(-1\) and 1. The largest possible local depth rate therefore satisfies
+\begin{equation}
+ R_{rt}\leq R_*=\pos{\mu_d+\sigma_d\left(b+\sum_j|w_j|\right)}.
+\end{equation}
+Using the selected third model, we compared this bound with the measured depth rates at its 14 validation gauges. We counted hours with \(d_{gt}>R_*\) and calculated two fractions of observed volume at each gauge. The first sums all observed depths in those hours. The second sums only \(\pos{d_{gt}-R_*}\). Each sum is divided by the observed depth over all valid validation hours at that gauge. We report the median across gauges. Channel storage can release runoff generated in earlier hours, so the comparison measures the scale of the local source relative to gauge observations.

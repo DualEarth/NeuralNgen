@@ -1,0 +1,38 @@
+# Independent basin-average control. Holdout IDs are spatially disjoint from fitting.
+experiment_name: owp_snow_lumped
+output_dir: runs
+device: cuda:0
+seed: 101
+dataset: hourly_camels_us
+data_dir: /data/CAMELS_US
+forcings: aorc_hourly_1980_2024
+train_basin_file: configs/owp_snow/train.txt
+validation_basin_file: configs/owp_snow/train.txt
+test_basin_file: configs/owp_snow/holdout.txt
+train_start_date: "01/12/2008"
+train_end_date: "30/09/2011"
+validation_start_date: "01/10/2011"
+validation_end_date: "30/09/2012"
+# The test clock overlaps only in time. Score WY2013 separately.
+test_start_date: "01/12/2008"
+test_end_date: "30/09/2013"
+dynamic_inputs: [APCP_surface, TMP_2maboveground]
+static_attributes: [ari_ix_mean, slp_dg_mean, centroid_lat, ele_mt_mean, snw_pc_max, area_sqkm]
+target_variables: ["QObs(mm/h)"]
+batch_mode: spatial
+validation_batch_mode: spatial
+batch_sites: 49
+persistent_state: true
+sequence_length: 744
+batch_timesteps: 168
+train_stride: 168
+hidden_size: 126
+dropout: 0.1
+epochs: 30
+learning_rate: 0.001
+clip_gradient_norm: 1
+epoch_coverage_factor: 1
+residual_loss: mse
+residual_weight: 1
+variogram_weight: 0
+fdc_weight: 0

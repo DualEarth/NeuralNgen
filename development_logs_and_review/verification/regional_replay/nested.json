@@ -1,0 +1,14 @@
+{
+  "upstream_gauge": "02297155",
+  "outlet": "02297310",
+  "upstream_face": "wb-422360",
+  "confluence": "nex-422361",
+  "incident_area_km2": {
+    "wb-422396": 16.620300382495564,
+    "wb-422360": 107.18730045900308
+  },
+  "upstream_area_km2": 107.18730045900308,
+  "normalization_area_m2": 108733002,
+  "interior_divides": 10,
+  "divides": 55
+}

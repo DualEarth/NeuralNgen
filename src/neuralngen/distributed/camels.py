@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-import csv
+import math
 import re
 from dataclasses import dataclass
+from datetime import datetime
+from itertools import combinations
 from operator import itemgetter
 from pathlib import Path
 
@@ -12,10 +14,9 @@ import numpy as np
 import pandas as pd
 import torch
 
-from neuralngen.dataset.basedataset import check_index
 from neuralngen.utils.config import Config
 
-from ._inputs import _hours
+from ._inputs import _MIXED_DATES, _csv_rows, _hours
 from .fabric import _reader
 from .owp import DYNAMIC_INPUTS
 
@@ -30,29 +31,40 @@ def _one(folder, pattern):
 _HOUR = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[ T](?:[01][0-9]|2[0-3]):00(?::00)?")
 
 
-def _hourly(path, clock, *features):
-    """Read one station once. A shifted CSV field can look like valid weather."""
+def _hourly(path, clock, *features, times):
+    """Check the entire file's structure and clock, decode only requested data."""
     fields = (clock, *features)
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        rows = csv.reader(stream, strict=True)
+    start, end = times[0].to_pydatetime(), times[-1].to_pydatetime()
+    with _csv_rows(path) as rows:
         header = next(rows, [])
         for field in fields:
             if header.count(field) != 1:
                 raise ValueError(f"Expected exactly one {field} column in {path}")
+        position = header.index(clock)
         select = itemgetter(*(header.index(field) for field in fields))
 
         def records():
+            previous = None
             for row in rows:
                 if not row:
                     continue
                 if len(row) != len(header):
                     raise ValueError(f"Malformed CSV row {rows.line_num} in {path}")
-                values = select(row)
-                if not _HOUR.fullmatch(values[0]):
+                stamp = row[position]
+                if not _HOUR.fullmatch(stamp):
                     raise ValueError(
                         f"Expected naive ISO UTC hour in {path} at row {rows.line_num}"
                     )
-                yield values
+                instant = datetime.fromisoformat(stamp)
+                if previous is not None and instant <= previous:
+                    raise ValueError(
+                        f"{path}: expected ordered unique timestamps at row {rows.line_num}"
+                    )
+                previous = instant
+                if start <= instant <= end:
+                    yield select(row)
+            if previous is None:
+                raise ValueError(f"No hourly records in {path}")
 
         # Bound temporary string storage for multi-decade station files.
         source = records()
@@ -61,7 +73,7 @@ def _hourly(path, clock, *features):
             frame = pd.DataFrame.from_records(source, columns=fields, nrows=32768)
             if frame.empty:
                 break
-            frame.index = pd.to_datetime(frame.pop(clock))
+            frame.index = pd.to_datetime(frame.pop(clock), format=_MIXED_DATES)
             for name in features:
                 values = frame[name]
                 frame[name] = pd.to_numeric(
@@ -69,8 +81,30 @@ def _hourly(path, clock, *features):
                 )
             blocks.append(frame)
     if not blocks:
-        raise ValueError(f"No hourly records in {path}")
-    return check_index(pd.concat(blocks), path)
+        # Missing observations can be masked. The forcing reader rejects gaps.
+        return pd.DataFrame(index=times, columns=features, dtype=np.float64)
+    return pd.concat(blocks).reindex(times)
+
+
+def match_branches(areas, target):
+    """Identify the unique set of complete tributaries matching the OWP footprint."""
+    if (
+        not areas
+        or len(areas) > 16
+        or any(not math.isfinite(a) or a <= 0 for a in areas.values())
+    ):
+        raise ValueError("Invalid or excessive number of incident branches")
+    matches = [
+        faces
+        for n in range(1, len(areas) + 1)
+        for faces in combinations(sorted(areas), n)
+        if math.isclose(
+            math.fsum(areas[f] for f in faces), target, rel_tol=1e-6, abs_tol=1e-6
+        )
+    ]
+    if len(matches) != 1:
+        raise ValueError(f"Expected one unique OWP area match, found {len(matches)}")
+    return matches[0]
 
 
 def _owp_area(data_dir, gauge):
@@ -150,6 +184,18 @@ class CamelsHourly:
                 'SELECT DISTINCT id, gage_nex_id, toid FROM "flowpath-attributes" WHERE gage = ?',
                 (self.gauge_id,),
             ).fetchall()
+            # A verified subset stores the original gauge link and the areas
+            # of *all* tributaries at the tagged nexus, including excluded ones.
+            branches = None
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='camels_branches'"
+            ).fetchone():
+                branches = dict(
+                    db.execute(
+                        "SELECT id, area_km2 FROM camels_branches WHERE toid=?",
+                        (outlet,),
+                    )
+                )
         terminals = {
             (reach, nexus, nexus)
             for reach, nexus, downstream in zip(
@@ -157,7 +203,20 @@ class CamelsHourly:
             )
             if downstream == -1
         }
-        if len(rows) != 1 or rows[0] not in terminals or outlet not in rows[0][:2]:
+        if branches is not None:
+            # In v2.2 the tagged reach can be a sibling at the same
+            # junction. Check the exact cut without moving the gauge.
+            linked = (
+                self.owp_area_km2 is not None
+                and len(rows) == 1
+                and rows[0][1:] == (outlet, outlet)
+                and rows[0][0] in branches
+                and set(match_branches(branches, self.owp_area_km2))
+                == {r for r, nx, _ in terminals if nx == outlet}
+            )
+        else:
+            linked = len(rows) == 1 and rows[0] in terminals and outlet in rows[0][:2]
+        if not linked:
             raise ValueError(
                 f"Cannot confirm {self.gauge_id} at outlet {outlet!r}. Fabric assignments: {rows}"
             )
@@ -169,8 +228,8 @@ class CamelsHourly:
             )
 
     def forcing(self, count):
-        frame = _hourly(self.weather, "time", *DYNAMIC_INPUTS)
-        values = frame.reindex(self.times).to_numpy(dtype=np.float64, copy=True)
+        frame = _hourly(self.weather, "time", *DYNAMIC_INPUTS, times=self.times)
+        values = frame.to_numpy(dtype=np.float64, copy=True)
         bad = ~np.isfinite(values) | (values < 0)
         bad[:, 1] |= values[:, 1] == 0
         if bad.any():
@@ -185,7 +244,7 @@ class CamelsHourly:
     def observations(self):
         gauge = self.gauge_id
         flow = _one(self.data_dir / "hourly", f"**/{gauge}-usgs-hourly.csv")
-        records = _hourly(flow, "date", "QObs(mm/h)")
+        records = _hourly(flow, "date", "QObs(mm/h)", times=self.times)
         # The hourly product normalized the measured flow by the CAMELS
         # forcing-header area in m². The routed footprint may differ.
         header = _one(
@@ -207,7 +266,7 @@ class CamelsHourly:
                 f"Implausible CAMELS reference area {area_m2} m² in {header}. Check units against {self.owp_area_km2} km²."
             )
         # The lumped CAMELS reader masks negative USGS sentinel values.
-        obs = records["QObs(mm/h)"].reindex(self.times)
+        obs = records["QObs(mm/h)"]
         depths = obs.where(obs >= 0).to_numpy(dtype=np.float64)
         q = depths * (area_m2 / 3_600_000)
         if np.isinf(q).any():

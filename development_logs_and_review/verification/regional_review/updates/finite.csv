@@ -1,0 +1,5 @@
+path,method,gauge_weeks,first_order_gains,realized_gains,gain_to_loss,loss_to_gain,gains_gt_one_pct,losses_gt_one_pct,weeks,common_first_order,common_actual,opposed_actual,median_cosine,min_cosine
+adam,adam,797,557,468,110,21,458,313,147,40,23,115,0.05278073517,-0.3921368138
+adam,projected,797,797,622,175,0,603,167,147,147,55,90,0.06898997001,0.007287190314
+projected,adam,1097,700,537,191,28,524,551,156,9,4,150,0.0413507459,-0.3686677736
+projected,projected,1097,1097,774,323,0,752,313,156,156,24,132,0.05837587995,0.003733745125

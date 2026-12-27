@@ -1,0 +1,4 @@
+left,right,weeks,median_cosine,opposing_weeks,paired_gauges,opposed_gauges
+0,1,522,0.9964040432,5,2955,241
+0,2,522,0.9961230319,3,2955,240
+1,2,522,0.9994687183,0,3788,27

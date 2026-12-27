@@ -216,7 +216,7 @@ def zonal(data, frame):
     return output
 
 
-def prepare(source, root, *, basin=CARMEL):
+def prepare(source, root, *, basin=CARMEL, weather_cache=None):
     """Stage the fabric, hourly inputs and case together. Raw data stay in the cache."""
     root.mkdir(exist_ok=True, parents=True)
     destination = root / "inputs"
@@ -229,7 +229,12 @@ def prepare(source, root, *, basin=CARMEL):
         frame = build_subset(source, fabric, basin)
         with ThreadPoolExecutor(8) as pool:
             records = [
-                zonal(cutout(root / "aorc", year, frame.total_bounds, pool), frame)
+                zonal(
+                    cutout(
+                        weather_cache or root / "aorc", year, frame.total_bounds, pool
+                    ),
+                    frame,
+                )
                 for year in range(START.year, STOP.year + 1)
             ]
         raw = xr.concat(records, dim="time", data_vars="minimal", compat="equals")

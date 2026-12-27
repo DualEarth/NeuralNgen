@@ -257,3 +257,94 @@ def test_camels_case_guards(case, issue, match):
     case.write_text(json.dumps(config))
     with pytest.raises(ValueError, match=match):
         load_study(case)
+
+
+@pytest.mark.parametrize("source", [WEATHER, FLOW])
+def test_camels_iso_spelling_can_vary_within_one_block(case, source):
+    reference = load_study(case)
+    path = case.parent / source
+    lines = path.read_text().splitlines()
+    for i in (1, 4, 10):
+        stamp, values = lines[i].split(",", 1)
+        lines[i] = stamp[:16].replace(" ", "T") + "," + values
+    path.write_text("\n".join(lines) + "\n")
+    loaded = load_study(case)
+    assert loaded.domain.times.equals(reference.domain.times)
+    torch.testing.assert_close(loaded.domain.forcing, reference.domain.forcing)
+    torch.testing.assert_close(loaded.observed, reference.observed, equal_nan=True)
+
+
+@pytest.mark.parametrize("source", [WEATHER, FLOW])
+def test_camels_decodes_values_only_in_requested_interval(case, source):
+    expected = load_study(case)
+    path = case.parent / source
+    lines = path.read_text().splitlines()
+    for index in (1, -1):
+        fields = lines[index].split(",")
+        fields[1] = "offline"
+        lines[index] = ",".join(fields)
+    path.write_text("\n".join(lines) + "\n")
+    loaded = load_study(case)
+    torch.testing.assert_close(expected.observed, loaded.observed, equal_nan=True)
+    torch.testing.assert_close(expected.domain.forcing, loaded.domain.forcing)
+    # Changing the same quantity within the requested interval is an error.
+    fields = lines[2].split(",")
+    fields[1] = "offline"
+    lines[2] = ",".join(fields)
+    path.write_text("\n".join(lines) + "\n")
+    with pytest.raises(ValueError):
+        load_study(case)
+
+
+@pytest.mark.parametrize("source", [WEATHER, FLOW])
+@pytest.mark.parametrize("bad", ["calendar", "repeated", "width", "empty"])
+def test_camels_outside_interval_still_checks_file_integrity(case, source, bad):
+    path = case.parent / source
+    lines = path.read_text().splitlines()
+    if bad == "calendar":
+        lines[-1] = "2004-02-30 00:00:00," + lines[-1].split(",", 1)[1]
+    elif bad == "repeated":
+        lines.append(lines[-1])
+    elif bad == "width":
+        lines[1] += ",0"
+    else:
+        lines = lines[:1]
+    path.write_text("\n".join(lines) + "\n")
+    with pytest.raises(ValueError):
+        load_study(case)
+
+
+def test_camels_disjoint_observations_and_disjoint_forcing(case):
+    for source in (FLOW, WEATHER):
+        path = case.parent / source
+        path.write_text(path.read_text().replace("2004-", "2000-"))
+    with pytest.raises(ValueError, match="Missing or invalid APCP_surface"):
+        load_study(case)
+    path = case.parent / WEATHER
+    path.write_text(path.read_text().replace("2000-", "2004-"))
+    assert load_study(case).observed.isnan().all()
+
+
+def test_camels_full_file_and_subinterval_agree(case):
+    short = load_study(case)
+    cfg = json.loads(case.read_text())
+    cfg["camels_hourly"].update(start="2004-02-28T20:00", stop="2004-02-29T16:00")
+    path = case.parent / WEATHER
+    frame = pd.read_csv(path)
+    frame.loc[0, "APCP_surface"] = 0.0
+    frame.to_csv(path, index=False)
+    case.write_text(json.dumps(cfg))
+    full = load_study(case)
+    assert full.domain.times[1:-1].equals(short.domain.times)
+    torch.testing.assert_close(full.domain.forcing[:, 1:-1], short.domain.forcing)
+    torch.testing.assert_close(full.observed[:, 1:-1], short.observed, equal_nan=True)
+
+
+@pytest.mark.parametrize("source", [WEATHER, FLOW])
+def test_embedded_nul_rejected_before_numeric_conversion(case, source):
+    path = case.parent / source
+    rows = path.read_text().splitlines()
+    rows[3] = rows[3].split(",", 1)[0] + ",1\x00.5" + rows[3].split(",", 1)[1][1:]
+    path.write_text("\n".join(rows))
+    with pytest.raises(ValueError, match="NUL"):
+        load_study(case)

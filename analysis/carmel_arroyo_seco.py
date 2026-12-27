@@ -32,7 +32,9 @@ def paired(site, basin, gauge):
     frame = pd.DataFrame({"USGS": obs.loc[CLOCK]})
     paths = {
         "Joint": RUN / f"test-{basin}",
-        "Carmel only": SINGLE / "test-selected" if basin == "carmel" else RUN / f"test-{basin}-carmel-only",
+        "Carmel only": SINGLE / "test-selected"
+        if basin == "carmel"
+        else RUN / f"test-{basin}-carmel-only",
     }
     scores = []
     for name, path in paths.items():
@@ -40,24 +42,26 @@ def paired(site, basin, gauge):
         data = data[data.location_id == site].set_index("time")
         if not CLOCK.equals(data.index) or not np.isfinite(data.predicted_m3s).all():
             raise ValueError(f"Missing or misaligned predictions for {site} in {path}")
-        np.testing.assert_allclose(data.observed_m3s, frame.USGS, equal_nan=True, atol=1e-12, rtol=1e-12)
+        np.testing.assert_allclose(
+            data.observed_m3s, frame.USGS, equal_nan=True, atol=1e-12, rtol=1e-12
+        )
         frame[name] = data.predicted_m3s
         good = frame.USGS.notna()
         y, p = frame.loc[good, ["USGS", name]].to_numpy().T
         mse = np.mean((p - y) ** 2)
-        row = dict(
-            station=gauge,
-            location_id=site,
-            model=name,
-            valid=len(y),
-            nse=1 - mse / y.var(),
-            rmse_m3s=np.sqrt(mse),
-            volume_bias_pct=100 * (p.sum() / y.sum() - 1),
-            observed_mean_m3s=y.mean(),
-            predicted_mean_m3s=p.mean(),
-            observed_peak_m3s=y.max(),
-            predicted_peak_m3s=p.max(),
-        )
+        row = {
+            "station": gauge,
+            "location_id": site,
+            "model": name,
+            "valid": len(y),
+            "nse": 1 - mse / y.var(),
+            "rmse_m3s": np.sqrt(mse),
+            "volume_bias_pct": 100 * (p.sum() / y.sum() - 1),
+            "observed_mean_m3s": y.mean(),
+            "predicted_mean_m3s": p.mean(),
+            "observed_peak_m3s": y.max(),
+            "predicted_peak_m3s": p.max(),
+        }
         saved = pd.read_csv(path / "metrics.csv").set_index("location_id").loc[site]
         for field in ["valid", "nse", "rmse_m3s", "volume_bias_pct"]:
             np.testing.assert_allclose(row[field], saved[field], rtol=1e-9, atol=1e-10)
@@ -71,7 +75,14 @@ def main():
     navy, blue, amber, gray = "#162e45", "#006f85", "#c1581a", "#6b7886"
     fig, axes = plt.subplots(3, 1, sharex=True, figsize=(12, 8.2))
     fig.subplots_adjust(left=0.085, right=0.965, top=0.81, bottom=0.125, hspace=0.58)
-    fig.text(0.085, 0.938, "Two rivers, one shared LSTM", fontsize=22, weight="bold", color=navy)
+    fig.text(
+        0.085,
+        0.938,
+        "Two rivers, one shared LSTM",
+        fontsize=22,
+        weight="bold",
+        color=navy,
+    )
     fig.text(
         0.085,
         0.895,
@@ -83,9 +94,23 @@ def main():
         frame, rows = paired(site, basin, gauge)
         scores.extend(rows)
         ax.plot(frame.index, frame.USGS, color=navy, lw=1.1, label="USGS")
-        ax.plot(frame.index, frame["Carmel only"], color=amber, lw=1.2, ls="--", label="Carmel only")
+        ax.plot(
+            frame.index,
+            frame["Carmel only"],
+            color=amber,
+            lw=1.2,
+            ls="--",
+            label="Carmel only",
+        )
         ax.plot(frame.index, frame.Joint, color=blue, lw=1.35, label="Joint")
-        ax.set_title(f"{label}  ·  {gauge}", loc="left", fontsize=12, color=navy, weight="bold", pad=10)
+        ax.set_title(
+            f"{label}  ·  {gauge}",
+            loc="left",
+            fontsize=12,
+            color=navy,
+            weight="bold",
+            pad=10,
+        )
         ax.set_title(
             f"NSE     Joint {rows[0]['nse']:.3f}     Carmel only {rows[1]['nse']:.3f}",
             loc="right",
@@ -102,7 +127,9 @@ def main():
         ax.set_ylim(bottom=0)
         ax.xaxis.set_major_locator(mdates.MonthLocator())
         ax.xaxis.set_major_formatter(mdates.DateFormatter("%b"))
-    axes[0].legend(loc="lower right", bbox_to_anchor=(1, 1.40), frameon=False, ncol=3, fontsize=10)
+    axes[0].legend(
+        loc="lower right", bbox_to_anchor=(1, 1.40), frameon=False, ncol=3, fontsize=10
+    )
     fig.text(
         0.085,
         0.05,
@@ -113,7 +140,9 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     fig.savefig(OUTPUT / "test-hydrographs.png", dpi=190)
     plt.close(fig)
-    pd.DataFrame(scores).to_csv(OUTPUT / "paired_scores.csv", index=False, float_format="%.10g")
+    pd.DataFrame(scores).to_csv(
+        OUTPUT / "paired_scores.csv", index=False, float_format="%.10g"
+    )
     print(pd.DataFrame(scores).to_string(index=False))
 
 

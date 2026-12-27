@@ -71,6 +71,13 @@ def _kernel(device):
     return module, _check(driver.cuModuleGetFunction(module, b"route"))
 
 
+def _layout(cells, max_blocks):
+    """Whole warps and one resident block per participating multiprocessor."""
+    threads = 32 if cells <= 32 else 64
+    blocks = min((cells + threads - 1) // threads, max_blocks)
+    return blocks, threads
+
+
 class CudaMesh:
     """Immutable cell geometry and ordered reverse edges for upstream gathers."""
 
@@ -86,6 +93,7 @@ class CudaMesh:
         self.max_blocks = properties.multi_processor_count
         self.total_memory = properties.total_memory
         self._versions = self._signature(channel)
+        self.proposal_factor = channel.proposal_factor
         self.cells = channel.dx.numel()
         self.reaches = channel.n_reaches
         for indices, limit in (
@@ -159,10 +167,13 @@ class CudaMesh:
         constants = (channel.gravity, channel.courant, channel.dry_depth)
         if constants != (9.80665, 0.4, 1e-9):
             raise ValueError("CUDA routing requires the standard hydraulic constants")
-        return tuple((id(t), t._version) for t in channel.buffers())
+        return channel.proposal_factor, tuple(
+            (id(t), t._version) for t in channel.buffers()
+        )
 
     def _device_signature(self):
-        return tuple(
+        # The same step count can hide a change in the accepted dt sequence.
+        return self.proposal_factor, tuple(
             (id(t), t._version) for t in (self.geometry, self.links, self.upstream)
         )
 
@@ -209,8 +220,7 @@ class CudaMesh:
         tape = x.new_empty((max(2, capacity + 1), self.cells, _STEP_VALUES))
         bar = x.new_empty((self.cells, 17)) if capacity else None
         dts = x.new_empty(capacity) if capacity else None
-        threads = 32 if self.cells <= 32 else 64
-        blocks = min((self.cells + threads - 1) // threads, self.max_blocks)
+        blocks, threads = _layout(self.cells, self.max_blocks)
         rates = x.new_empty(blocks)
         buffers = (
             self.geometry,
@@ -228,8 +238,16 @@ class CudaMesh:
             rates,
         )
         pointers = tuple(b.data_ptr() if b is not None else 0 for b in buffers)
-        args = (self.cells, self.reaches, hours, seconds, capacity, *pointers)
-        types = (ctypes.c_int,) * 3 + (ctypes.c_double, ctypes.c_int)
+        args = (
+            self.cells,
+            self.reaches,
+            hours,
+            seconds,
+            self.proposal_factor,
+            capacity,
+            *pointers,
+        )
+        types = (ctypes.c_int,) * 3 + (ctypes.c_double, ctypes.c_double, ctypes.c_int)
         types += (ctypes.c_void_p,) * len(buffers)
         with torch.cuda.device(self.device):
             stream = torch.cuda.current_stream(self.device)
