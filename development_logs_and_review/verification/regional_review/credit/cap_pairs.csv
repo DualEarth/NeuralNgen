@@ -1,0 +1,3 @@
+period,pairs,nse_better,bias_better,median_nse_delta,median_abs_bias_delta,mean_loss_1,mean_loss_5,passed_1,passed_5,loss_delta_pct
+fit,24,8,8,-0.04155911878,7.428239985,0.3389256438,0.3628502911,3,1,7.058966402
+future,24,14,11,0.03237497939,5.452535462,0.132852872,0.132692959,0,3,-0.1203685033

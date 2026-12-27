@@ -90,7 +90,53 @@ done
 
 To replace basin weather with spatially varying meteorology later, replace `camels_hourly` with the per-divide `forcings` and gauge `observations` files described below. Keep the same sites and scoring periods for a controlled comparison.
 
-## Repeat the OWP development pilot
+## Launch the persistent OWP regional run (v11)
+
+Use the GB10 with the prepared station cases in `/data/ngen/owp_snow/manifest.json`, the CAMELS hourly AORC and NLDAS archives, and the neuralhydrology environment with PyTorch, CUDA bindings and netCDF4. The [v11 launcher](../scripts/run_owp_regional.sh) runs a single regional fit and then evaluates the selected checkpoint on the original 26 spatial holdouts. The [development report](../development_logs_and_review/regional_training_report.md) describes the checks on source data.
+
+```sh
+cd ~/NeuralNgen
+tmux new-session -d -s owp-v11 -c "$PWD" 'bash scripts/run_owp_regional.sh'
+tail -F runs/owp_snow_distributed_v11.log
+```
+
+The session survives logout. Ctrl+C stops the log viewer. Read `runs/owp_snow_distributed_v11.status` for `running` or the exit code. A zero exit indicates that training and scoring completed or previously saved results passed verification. Check skill in the score tables.
+
+### Each pass preserves the full weather history
+
+The 41 disjoint source networks have 2,348 divides. Each one receives its basin's hourly precipitation (mm/h) and temperature (K) and its own elevation (m) and slope (m/km). Source initialization begins October 1, 2000 UTC. Fitting spans October 2001 through September 2011. Gaps in the added AORC history use the corresponding station, variable and UTC hour from NLDAS. The replacement ledger is in the source metadata. The affected discharge labels are masked.
+
+Training carries each divide's hidden and cell states forward through all weather, including hours without labels. Each of 14 passes resets at the archive start. Each optimization step covers the next 167 or 168 target hours at all 41 gauges, with 336 preceding hours included in backpropagation. The retained state advances one stride. This overlap allows earlier runoff to influence current observations without advancing the history twice.
+
+Before fitting, the GPU estimates a separate travel response for each divide at three background runoff rates using the channel equations. Every update compares routed estimates to observations in depth units. The loss is the gauge mean of squared hourly residuals normalized by each station's fitting standard deviation plus 0.05 mm/h. Gauge counts use valid fitting hours only. Frozen evaluations at passes 7, 10 and 14 run the complete nonlinear channel from the archive start, with adaptive internal steps of at most two minutes. WY2012 selects by the number of gauges with hourly NSE at least 0.50 and absolute volume bias at most 25%, then by higher median NSE, then by lower median absolute bias. Exact ties retain the earlier pass.
+
+### The output records each decision
+
+Inspect these files in `runs/owp_snow_distributed_v11/`.
+
+| File | Interpretation |
+| --- | --- |
+| `travel_response.csv` | Coverage and timing diagnostics for each calibrated hydraulic response. |
+| `passes.csv`, `training_signal-*.csv` | Optimizer counts, clipping and divide access to supervision during each chronological pass. |
+| `history.csv`, `fitting_history.csv`, `validation_history.csv` | Three frozen evaluations and individual source scores. Evaluation numbers 1, 2 and 3 correspond to passes 7, 10 and 14. |
+| `best.json`, `handoff.json` | Selection, exact local model files, transforms, feature units and model digest. |
+| `transfer_check.csv` | Two synthetic 336-hour checks for the receiving OWP implementation. Each row gives weather, terrain, expected local depth and lateral discharge. |
+| `source_audit.csv`, `review_divides.csv` | Source area summaries and local runoff requiring review, including persistent dry-weather flow and sparse responses. |
+| `holdout/summary.csv`, `holdout/metrics.csv`, `holdout/provenance.json` | Frozen results, station diagnostics and scoring fingerprints. Every row withholds space. The test row also withholds WY2013. |
+
+In both per-gauge histories, `direct_nse`, `direct_volume_bias_pct` and `direct_rmse_m3s` compare the sum of upstream lateral inflows to the measured discharge. The unprefixed scores include channel transport. The direct and routed `correlation_lag_h` columns maximize correlation across integer offsets from −24 to +24 hours using the same observed hours for every offset. Positive lag means a late prediction. A blank means insufficient common samples or no variation. Check for a near-zero direct lag followed by a substantial positive routed lag. A consistent pattern can indicate travel in the learned response. The timing scores are diagnostic. The joint selection rule uses the routed observations and forecasts on their original clocks.
+
+If a process exits early, run the same tmux command once the old session has ended. Keep the run, the adjacent `.split.json` and the original files in place. Completed hydraulic response estimates and optimizer passes resume from `latest.pt`. An interrupted frozen evaluation repeats with its saved parameters. A completed run verifies the input inventory and the stored results before printing the summary. A mismatch stops the workflow.
+
+Before delivery, examine the flagged divides and test the selected OWP bundle with the receiving router. Use the local depth in mm/h before channel travel. Preserve the scaler and configuration accompanying the weights, including the absolute `run_dir` expected by the OWP reader. Keep a separate pair of recurrent states per divide. The channel projection stays in the training system.
+
+### The OWP handoff includes a numerical check
+
+Copy the three inference files listed in `handoff.json` to a new directory, retaining the `train_data/` subdirectory. In the **copy** set `run_dir` in `config.yml` to the absolute path of the receiving directory. The upstream BMI resolves the weight and scaler files from that path. Preserve the training run in place for subsequent verification.
+
+Use `transfer_check.csv` independently of the channel. For each site initialize both states to zero once, supply the listed elevation, slope and area, then step hourly in increasing `hour` order. `APCP_surface` is in mm/h and `TMP_2maboveground` is in K. A storm spans hours 162 through 173. Do not reset at the weekly boundary. Compare the BMI runoff depth in metres multiplied by 1,000 to `local_runoff_mm_h`, and compare the volume flux in m³/s to `lateral_m3_s`. The two histories are synthetic. Matching them establishes numerical compatibility for these inputs. The [transfer test](../development_logs_and_review/verification/regional_trials/transfer_bmi.py) exercises an independent copy at a new path.
+
+## Repeat the historical OWP pilot (v9)
 
 The [pilot](../scripts/verify_owp_snow_pilot.py) trains on eight of the historical OWP fitting gauges only. Each training epoch spans 52 weeks with a 31-day initialization. The next 26 weeks at these stations determine the selected weights. Four other stations from the original source pool supply a spatial check on the same 26 weeks and a second check over the subsequent 26 weeks. Recurrent states and channel storage carry across the boundary. Their terrain, weather, observations and statistics are excluded from optimization and epoch selection. This is a development comparison. The 26 original spatial holdouts remain available for a separate assessment.
 
@@ -118,6 +164,19 @@ Read `fit/history.csv` and `fit/best.json` first. The `development_probes` direc
 The [development record](../development_logs_and_review/distributed_iteration.md) gives the comparison design.
 
 The separate 41-gauge launcher `scripts/train_owp_snow.py` defaults to `runs/owp_snow_distributed_v9`. It uses the same initialization and retains the 30 routed epochs specified by the original plan. The 41-gauge version 9 run stopped after six epochs. Its [training diagnostics](../development_logs_and_review/fit_diagnostics.md) cover the fitting interval. The full launcher writes an adjacent `.split.json` file containing the ordered station lists. Keep it with the run when moving a training directory. A changed list stops the launcher before continuation or scoring. The full launcher evaluates the original spatial holdout after fitting using the recorded hydraulic backend.
+
+## Repeat the historical regional response fit (v10)
+
+On the GB10 workstation the following command runs the eight-source pilot and its four development probes. A successful process exit starts a fresh fit on the 41 original training gauges and scores the frozen model on the 26 spatial holdouts. The workflow checks for completion of the pilot, without imposing a skill threshold.
+
+```sh
+tmux new-session -d -s owp_v10 -c "$HOME/NeuralNgen" 'bash scripts/run_owp_response.sh'
+tail -F "$HOME/NeuralNgen/runs/owp_snow_distributed_v10.log"
+```
+
+The [launcher](../scripts/run_owp_response.sh) uses the neuralhydrology environment and SciPy. Both fits use 144 signed runoff passes and 18 passes with fixed travel times. Full hydraulic evaluations 1, 2 and 3 correspond to passes 72, 144 and 162. The second evaluation supplies timing kernels using only simulated flows in the fitting period. A gauge with no simulated runoff uses zero delay and is flagged in `travel_time.csv`. The earliest minimum validation loss selects the exported model. The pilot lumped control uses the same pass counts. The historical 30-epoch schedule remains available through the original launcher without `--response`.
+
+Use `runs/owp_snow_pilot_v10/fit` and `runs/owp_snow_distributed_v10` for the two distributed fits. Each contains `passes.csv` for optimizer progress, `history.csv` for the hydraulic evaluations and `best.json` for the selected model. Rerunning the same command after an interruption resumes the last committed pass and repeats any incomplete hydraulic evaluation. The adjacent `.status` file records the workflow exit code. A completed pilot is skipped on restart.
 
 ## Measure the training response at twelve gauges
 

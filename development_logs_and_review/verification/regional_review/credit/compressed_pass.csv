@@ -1,0 +1,2 @@
+cached_rows,divides,matched_updates,matched_gauge_weeks,max_forcing_change,max_term_change,area_weighted_missing_pct,area_weighted_exact_pct,exact_windows,active_windows,max_nse_change,max_bias_change,max_passed_change,max_loss_change
+8,116,522,3790,0,3.17577075748e-11,0.312061868656,0.0441843245974,54634,53481,1.80904180525e-11,1.99474925466e-09,0,4.49973391881e-13

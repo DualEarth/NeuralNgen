@@ -407,13 +407,17 @@ DEVICE void reverse_step(const Mesh &mesh, const Step *s, const Step *out,
 // All threads take the same time step. Record a status for every interval.
 // A failed replay is an error, even if the new sequence would satisfy CFL.
 extern "C" __global__ void route(
-    int cells, int reaches, int hours, double seconds, int capacity,
+    int cells, int reaches, int hours, double seconds, double proposal_factor,
+    int capacity,
     const Geometry *geo, const Links *links, const int *upstream,
     const double *x, double *state, double *q, int *steps,
     Step *tape, Adjoint *bar, double *dts, double *dstate, double *dx, double *rates)
 {
     const Mesh mesh = {cells, reaches, geo, links, upstream, rates};
     const bool backward = bar != nullptr;
+    // Forward and adjoint replay use the same initial proposal. The acceptance
+    // bound and retry rule below still use the full Courant limit.
+    const double target = proposal_factor * courant;
     FOR_CELLS {
         if (backward) {
             bar[i].h = dstate[2 * hours * cells + i];
@@ -443,7 +447,7 @@ extern "C" __global__ void route(
                 return;
             }
             Step *out = backward ? s + cells : (s == tape ? tape + cells : tape);
-            double dt = fmin(fmin(120., seconds - elapsed), courant / fmax(rate, 1.e-12));
+            double dt = fmin(fmin(120., seconds - elapsed), target / fmax(rate, 1.e-12));
             for (int trial = 0; ; ++trial) {
                 if (dt <= 0 || trial >= 24) {
                     if (TID == 0) steps[t] = -2;

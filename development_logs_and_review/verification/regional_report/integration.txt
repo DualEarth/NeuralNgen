@@ -1,0 +1,24 @@
+Sun Dec 27 12:03:57 UTC 2026
+........................................................................ [ 12%]
+........................................................................ [ 25%]
+........................................................................ [ 38%]
+........................................................................ [ 50%]
+........................................................................ [ 63%]
+........................................................................ [ 76%]
+........................................................................ [ 88%]
+...............................................................          [100%]
+=============================== warnings summary ===============================
+tests/test_distributed_regional.py: 14 warnings
+  /home/dualearth8/miniconda3/envs/neuralhydrology/lib/python3.10/site-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============================= slowest 6 durations ==============================
+45.05s call     tests/test_native_ngen.py::test_geopackage_to_bmi_and_routed_prediction
+9.65s call     tests/test_training_response.py::test_response_restarts_before_replay_and_during_refinement[cpu]
+8.43s call     tests/test_distributed_regional.py::test_depth_transition_changes_training_only_and_survives_resume
+5.93s call     tests/test_distributed_regional.py::test_pretrained_restart_skips_initialization_and_replays_exactly[cpu]
+5.67s call     tests/test_distributed_finetune.py::test_cli_fine_tune_keeps_source_scalers_but_uses_target_gauge_weights
+5.55s call     tests/test_distributed_regional.py::test_restart_tracks_second_region_but_excludes_future_test_data
+567 passed, 14 warnings in 197.59s (0:03:17)
+Sun Dec 27 12:07:17 UTC 2026

@@ -1,0 +1,5 @@
+path,target,observed,adam_gain_gt1pct,projected_gain_gt1pct,adam_worse_gt1pct,projected_worse_gt1pct
+adam,same,1221,471,615,337,191
+adam,following,1221,455,564,341,231
+projected,same,1221,543,770,596,356
+projected,following,1221,503,678,630,433

@@ -1,0 +1,9 @@
+path,method,target,pairs,relative_loss_shift_pct,hit_flips,opposed
+adam,adam,same,96,20.44242035,9,7
+adam,adam,following,96,38.84491719,14,12
+adam,projected,same,96,20.44242035,14,12
+adam,projected,following,96,38.84491719,11,9
+projected,adam,same,96,5.416029491,7,7
+projected,adam,following,96,5.860637122,8,8
+projected,projected,same,96,5.416029491,11,11
+projected,projected,following,96,5.860637122,9,9

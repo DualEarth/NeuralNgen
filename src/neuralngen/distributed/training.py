@@ -21,7 +21,13 @@ import torch
 from tqdm.auto import tqdm
 
 from .data import GAUGE_OFFSET_MM_H, Domain, Study, _hours, new_regional_model
-from .diagnostics import EpochEvaluation, FittingReplay, apply_scales, gauge_metrics
+from .diagnostics import (
+    SKILL_SELECTION,
+    EpochEvaluation,
+    FittingReplay,
+    apply_scales,
+    gauge_metrics,
+)
 from .optimization import initialize_runoff, learning_rate
 from .optimization import loss_contribution as _loss_contribution
 from .owp import OWPLSTM, STATIC_ATTRIBUTES
@@ -126,13 +132,26 @@ def _progress(items, phase, unit):
                 last = now
 
 
-def _groups(systems):
-    """Limit live LSTM graphs and hydraulic tapes, preserving basin order."""
+def _groups(systems, *, frozen=False):
+    """Fit hydraulic tapes in memory while keeping independent clocks in order.
+
+    Frozen evaluation stores only hour boundaries, not per-step derivatives.
+    A 32,768-cell group uses about 85 MiB for two weekly float64 states per
+    cell. Leave the smaller graph limit in place for fitting and small GPUs.
+    """
+    large = frozen and all(
+        s.channel._cuda_mesh is not None
+        and s.channel._cuda_mesh.total_memory >= 8 * 1024**3
+        for s in systems
+    )
+    max_cases, max_cells = (48, 32768) if large else (8, 4096)
     start = cells = 0
     for i, system in enumerate(systems):
         n = system.channel.dx.numel()
         if i > start and (
-            system.channel._cuda_mesh is None or i - start >= 8 or cells + n > 4096
+            system.channel._cuda_mesh is None
+            or i - start >= max_cases
+            or cells + n > max_cells
         ):
             yield slice(start, i)
             start, cells = i, 0
@@ -185,7 +204,10 @@ def _spin_up(systems, domains, stop, replays=None):
     for system in systems:
         system.eval()
     states = [None] * len(systems)
-    for window in _chunks(0, stop):
+    chunks = _chunks(0, stop)
+    if replays is not None and stop > 8760:
+        chunks = _progress(list(chunks), "Frozen training replay", "window")
+    for window in chunks:
         outputs = _advance(systems, domains, states, window)
         states = [out.state for out in outputs]
         if replays is not None:
@@ -295,6 +317,7 @@ class _Region:
         fine_tune=None,
         pooled_depth_after=None,
         pretrain=False,
+        response_recipe=None,
     ):
         self.studies = tuple(studies)
         if not self.studies:
@@ -334,13 +357,13 @@ class _Region:
             name: [column.min().item(), column.max().item()]
             for name, column in zip(STATIC_ATTRIBUTES, static.T)
         }
-        self.systems = tuple(
-            DistributedLSTM(self.local, s.domain) for s in self.studies
-        )
+        self._proposal_factor = (response_recipe or {}).get("proposal_factor", 1.0)
+        self.systems = self._systems(self.local)
         self.gauges = sum(len(s.gauges) for s in self.studies)
         # Freeze the gauge weights once. Validation must never estimate a new
         # denominator from the year being scored.
-        self.scales = tuple(s.gauge_scales() for s in self.studies)
+        offset = (response_recipe or {}).get("training_offset_mm_h", GAUGE_OFFSET_MM_H)
+        self.scales = tuple(s.gauge_scales(offset_mm_h=offset) for s in self.studies)
         self.counts = tuple(
             s.observed[:, s.train].isfinite().sum(1, keepdim=True) for s in self.studies
         )
@@ -356,7 +379,7 @@ class _Region:
         self.recipe = {
             "recipe_version": RECIPE_VERSION,
             "max_window_hours": CHUNK_HOURS,
-            "gauge_offset_mm_h": GAUGE_OFFSET_MM_H,
+            "gauge_offset_mm_h": offset,
             "seed": SEED,
         }
         if self.fine_tune is not None:
@@ -370,10 +393,26 @@ class _Region:
                 "routed_learning_rate_factor": 0.1,
                 "routed_training_scale": "pooled_depth",
             }
+        if response_recipe is not None:
+            if pretrain or self.fine_tune is not None or pooled_depth_after is not None:
+                raise ValueError("Response fitting uses its own initialization")
+            self.recipe["response_fit"] = response_recipe
         recipe = json.dumps(self.recipe, sort_keys=True, allow_nan=False)
         self.signature = hashlib.sha256(
             (self.input_signature + recipe).encode("utf8")
         ).hexdigest()
+
+    def _systems(self, model):
+        return tuple(
+            DistributedLSTM(
+                model,
+                s.domain,
+                channel=SaintVenant(
+                    s.domain.network, proposal_factor=self._proposal_factor
+                ),
+            )
+            for s in self.studies
+        )
 
     def pooled_scales(self):
         """Convert one standard deviation of regional training depth to gauge flows."""
@@ -433,7 +472,7 @@ class _Region:
         if not variable:
             raise ValueError("No variable validation observations for model selection")
 
-    def validation(self, model=None, compiled=False):
+    def validation(self, model=None, compiled=False, *, fitting_replays=None):
         systems = self.systems
         if self.device.type == "cuda" and (
             model is None or self.routing_device != "cpu"
@@ -448,14 +487,20 @@ class _Region:
         elif model is not None:
             # Recreate a missing validation artifact with the selected epoch's
             # backend. Switching to eager can alter the final digits of NSE.
-            systems = tuple(DistributedLSTM(model, s.domain) for s in self.studies)
+            systems = self._systems(model)
             _prepare_channels(systems, compiled)
         parts = []
         fitting = []
         zero_divide_hours = zero_network_hours = 0
-        for group in _progress(list(_groups(systems)), "Validation", "group"):
+        for group in _progress(
+            list(_groups(systems, frozen=True)), "Validation", "group"
+        ):
             studies = self.studies[group]
-            replays = [FittingReplay(s) for s in studies]
+            replays = (
+                [FittingReplay(s) for s in studies]
+                if fitting_replays is None
+                else fitting_replays[group]
+            )
             results = _evaluate_group(
                 systems[group], studies, self.first.validation, replays=replays
             )
@@ -640,6 +685,8 @@ def _evaluate_group(systems, studies, window, *, replays=None):
         outputs = _advance(systems, domains, states, chunk)
         for i, (study, out) in enumerate(zip(studies, outputs)):
             states[i] = out.state
+            if replays is not None:
+                replays[i].record(chunk, out)
             runoff[i] += out.local_mm_h.sum(1, dtype=torch.double)
             predicted = study.gauge_discharge(out.discharge_m3s)
             for g, gauge in enumerate(study.gauges):
@@ -686,6 +733,16 @@ def _save(path, checkpoint):
     _write_file(path, lambda dest: torch.save(checkpoint, dest))
 
 
+def _skill_record(checkpoint, row):
+    if checkpoint.get("selection") != SKILL_SELECTION:
+        return {}
+    return {
+        "selection": SKILL_SELECTION,
+        "passed_gauges": row["passed_gauges"],
+        "median_abs_bias_pct": row["median_abs_bias_pct"],
+    }
+
+
 def _export_epoch(run, checkpoint, region, epoch, weights):
     """Bind one compact OWP bundle to its score and training identity."""
     folder = run / f"epoch-{epoch:03d}"
@@ -722,6 +779,7 @@ def _export_epoch(run, checkpoint, region, epoch, weights):
     selection = {
         "epoch": bundle_epoch,
         "fit_signature": checkpoint["fingerprint"],
+        **_skill_record(checkpoint, row),
         "training_attribute_ranges": region.attribute_ranges,
         "validation_median_nse": row["median_nse"],
         "validation_loss": row["validation_loss"],
@@ -766,9 +824,7 @@ def _publish(run, checkpoint, region, validation=None):
         _write_csv(metrics, validation.metrics)
         _write_csv(series, validation.series)
         _write_csv(divides, validation.divides)
-    median_nse = next(
-        row["median_nse"] for row in checkpoint["history"] if row["epoch"] == epoch
-    )
+    best_row = next(row for row in checkpoint["history"] if row["epoch"] == epoch)
     _write_csv(run / "history.csv", pd.DataFrame(checkpoint["history"]))
     for key in ("validation_history", "fitting_history"):
         if checkpoint.get(key):
@@ -778,7 +834,8 @@ def _publish(run, checkpoint, region, validation=None):
         {
             "epoch": epoch,
             "config": config.relative_to(run).as_posix(),
-            "median_nse": median_nse,
+            "median_nse": best_row["median_nse"],
+            **_skill_record(checkpoint, best_row),
             "validation_loss": checkpoint["best_loss"],
         },
     )

@@ -16,6 +16,12 @@ import torch
 
 from neuralngen.distributed.__main__ import _check_attributes, _publish
 from neuralngen.distributed.data import load_study
+from neuralngen.distributed.diagnostics import (
+    SKILL_SELECTION,
+    check_regional_backend,
+    validation_rank,
+    validation_skill,
+)
 from neuralngen.distributed.owp import OWPLSTM
 from neuralngen.distributed.training import (
     DistributedLSTM,
@@ -56,11 +62,77 @@ def _source(run):
         or model.fit_signature != source["fingerprint"]
     ):
         raise ValueError("Selected OWP export does not match study.json")
+    if (source.get("selection") == SKILL_SELECTION or "selection" in best) and (
+        source.get("selection") != SKILL_SELECTION
+        or best.get("selection") != SKILL_SELECTION
+        or any(
+            k not in best or k not in selection or best[k] != selection[k]
+            for k in ("selection", "passed_gauges", "median_abs_bias_pct")
+        )
+    ):
+        raise ValueError("Inconsistent validation skill in selected export")
     return model, source, config, best
 
 
+def _check_regional_passes(saved, history, study):
+    """Require a complete chronological fit and a fixed validation population."""
+    check_regional_backend(saved, study)
+    spec = study.get("response_fit", {})
+    milestones = spec.get("evaluation_passes", [])
+    if (
+        not milestones
+        or study.get("selection") != SKILL_SELECTION
+        or saved["fingerprint"] != study.get("fingerprint")
+        or history.pass_count.tolist() != milestones
+        or [r["pass_count"] for r in saved["history"]] != milestones
+        or [r["pass_count"] for r in saved["passes"]]
+        != list(range(1, milestones[-1] + 1))
+        or saved["progress"]["pass"] != milestones[-1]
+    ):
+        raise ValueError("Incomplete regional pass history")
+    entries = []
+    for basin in study.get("basins", [study]):
+        counts = basin["validation_observations"]
+        gauges = basin["gauges"]
+        if not gauges or len(gauges) != len(counts):
+            raise ValueError("Incomplete validation gauges in study inventory")
+        entries.extend((g["location_id"], n) for g, n in zip(gauges, counts))
+    if not entries or len(dict(entries)) != len(entries):
+        raise ValueError("Ambiguous source validation gauges")
+    return pd.Series(dict(entries)).sort_index()
+
+
+def _skill_index(saved, history, best, reference):
+    """Reconstruct the skill ranking, including all non-selected candidates."""
+    metrics = pd.DataFrame(saved["validation_history"])
+    by_epoch = metrics.groupby("epoch")
+    if set(by_epoch.groups) != set(history.epoch):
+        raise ValueError("Incomplete validation gauge record")
+    ranks = []
+    for row, committed in zip(history.to_dict("records"), saved["history"]):
+        gauges = by_epoch.get_group(row["epoch"])
+        valid = gauges.set_index("location_id").valid.sort_index()
+        if not valid.index.is_unique or not valid.equals(reference):
+            raise ValueError("Validation gauges or observation counts changed")
+        if not gauges.pass_count.eq(row["pass_count"]).all():
+            raise ValueError("Mismatched validation pass count")
+        stats = validation_skill(gauges)
+        if pd.isna(row["median_abs_bias_pct"]):
+            row["median_abs_bias_pct"] = None
+        if any(
+            row[k] != stats[k] or committed[k] != stats[k]
+            for k in ("passed_gauges", "median_nse", "median_abs_bias_pct")
+        ):
+            raise ValueError("Validation ranking differs from gauge records")
+        ranks.append(validation_rank(stats))
+    selected = min(range(len(ranks)), key=ranks.__getitem__)
+    if validation_rank(best) != ranks[selected]:
+        raise ValueError("Selected export disagrees with validation ranking")
+    return selected
+
+
 def _check_fit(run, epochs, model, best):
-    """Bind the selected bundle to the first minimum in the committed record."""
+    """Bind the selected bundle to the committed validation decision."""
     saved = torch.load(run / "latest.pt", weights_only=True, map_location="cpu")
     history = pd.read_csv(run / "history.csv", float_precision="round_trip")
     if epochs is None:
@@ -76,7 +148,16 @@ def _check_fit(run, epochs, model, best):
         != [row["validation_loss"] for row in saved["history"]]
     ):
         raise ValueError("The training record is incomplete or inconsistent")
-    index = history.validation_loss.idxmin()
+    if "selection" in best or "selection" in saved:
+        if (
+            saved.get("selection") != SKILL_SELECTION
+            or best.get("selection") != SKILL_SELECTION
+        ):
+            raise ValueError("Unknown or inconsistent validation selection rule")
+        reference = _check_regional_passes(saved, history, _json(run / "study.json"))
+        index = _skill_index(saved, history, best, reference)
+    else:
+        index = history.validation_loss.idxmin()
     if (
         saved["fingerprint"] != model.fit_signature
         or saved["best_epoch"] != best["epoch"]

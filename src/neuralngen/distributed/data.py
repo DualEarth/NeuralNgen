@@ -218,7 +218,7 @@ class Study:
         """Fit moments using just this domain."""
         return new_regional_model((self,))
 
-    def gauge_scales(self, pooled_std=None):
+    def gauge_scales(self, pooled_std=None, *, offset_mm_h=GAUGE_OFFSET_MM_H):
         """Return the training-only residual denominators in m³/s.
 
         Each gauge uses its own population deviation plus a fixed depth
@@ -227,7 +227,7 @@ class Study:
         """
         y = self._training_depths()
         sigma = torch.stack([row.std(unbiased=False) for row in y])
-        offset = GAUGE_OFFSET_MM_H if pooled_std is None else 0.1 * pooled_std
+        offset = offset_mm_h if pooled_std is None else 0.1 * pooled_std
         return (sigma + offset) * self._gauge_areas() / 3.6
 
 

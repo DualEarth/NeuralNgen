@@ -1,0 +1,5 @@
+dropout,mode,dry,clipped,empty,zero_grad,moving_zero,eligible,raw_wins,applied_wins
+0,adam,1094,427,32,31,31,3784,2454,2454
+0,projected,666,505,0,0,0,4167,2645,4167
+10,adam,84,478,0,0,0,4689,2935,2935
+10,projected,157,530,0,0,0,4618,2761,4618

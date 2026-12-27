@@ -316,7 +316,7 @@ def test_launcher_reuses_actual_backend_and_pins_station_roles(
     manifest, baseline = experiment
     plan = snow._json(manifest)
     destination = baseline.parent / "staged"
-    monkeypatch.setattr(launcher, "check_split", lambda plan: None)
+    monkeypatch.setattr(launcher, "check_split", lambda plan, **kwargs: None)
     monkeypatch.setattr(
         launcher,
         "ProcessPoolExecutor",
@@ -342,3 +342,212 @@ def test_launcher_reuses_actual_backend_and_pins_station_roles(
     with pytest.raises(ValueError, match="manifest changed"):
         snow.score(manifest, baseline, "cpu", expected_plan=plan)
     assert not (baseline / "holdout").exists()
+
+
+def test_extended_training_preserves_original_spatial_calendar(
+    experiment, snow, monkeypatch
+):
+    """Exercise the launcher through to the frozen evaluation on a tiny archive."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    import owp_archive as archive
+    import owp_regional as regional
+    import train_owp_snow as launcher
+
+    from neuralngen.distributed import travel
+
+    manifest, prior = experiment
+    root = prior.parent
+    destination = root / "regional"
+    clock = pd.date_range("2000-12-31 12:00", periods=12, freq="h")
+    plan = snow._json(manifest)
+    plan["epochs"] = 30
+    manifest.write_text(json.dumps(plan))
+    monkeypatch.setattr(archive, "START", str(clock[0]))
+    monkeypatch.setattr(archive, "FIT", str(clock[4]))
+    monkeypatch.setattr(archive, "HOLDOUT_STOP", "2001-01-01 14:00")
+    monkeypatch.setattr(
+        archive,
+        "ORIGINAL",
+        tuple(
+            str(pd.Timestamp("2001-01-01") + pd.Timedelta(hours=h))
+            for h in (0, 2, 7, 11)
+        ),
+    )
+    for gauge in plan["train"]:
+        for fn, prefix in (
+            (
+                root / "hourly/aorc_hourly" / f"{gauge}_weather.csv",
+                pd.DataFrame(
+                    {"time": clock, "TMP_2maboveground": 275.0, "APCP_surface": 0.1}
+                ),
+            ),
+            (
+                root / "hourly" / f"{gauge}-usgs-hourly.csv",
+                pd.DataFrame({"date": clock, "QObs(mm/h)": 0.02}),
+            ),
+        ):
+            source = pd.read_csv(fn)
+            # Weather and flow in the source temporal test year must not
+            # participate in the training process, even in data validation.
+            source[source.columns[-1]] = source.iloc[:, -1].astype(float)
+            source.loc[source.index[-1], source.columns[-1]] = np.inf
+            pd.concat([prefix, source]).to_csv(fn, index=False)
+        study = archive.load_archive(plan["train"][gauge])
+        assert study.observed[:, study.test].isnan().all()
+        assert len(study.domain.times[study.test]) == 1
+    monkeypatch.setattr(launcher, "check_split", lambda plan, **kwargs: None)
+    monkeypatch.setattr(
+        launcher,
+        "ProcessPoolExecutor",
+        lambda **kwargs: nullcontext(SimpleNamespace(map=map)),
+    )
+    monkeypatch.setattr(regional, "CONTEXT", 4)
+    monkeypatch.setattr(regional, "MILESTONES", (1, 2))
+    monkeypatch.setattr(travel, "HORIZON", 4)
+
+    def response(study, channel):
+        assert len(study.domain.network) == 1
+        impulse = torch.zeros((3, 1, 4), dtype=torch.double)
+        impulse[..., 1] = 1
+        return impulse, [{"check": 1}]
+
+    monkeypatch.setattr(travel, "calibrate", response)
+    train = regional.train_regional
+    monkeypatch.setattr(
+        regional, "train_regional", lambda data, out: train(data, out, device="cpu")
+    )
+    with pytest.raises(ValueError, match="single"):
+        launcher.run(manifest, destination, regional=True, response=True)
+    launcher.run(manifest, destination, regional=True)
+    meta = snow._json(destination / "study.json")
+    assert pd.Timestamp(meta["train_start"]) == clock[4]
+    record = snow._json(destination / "holdout/provenance.json")
+    assert record["proposal_factor"] == 0.995
+    assert record["spinup_hours"] == 2
+    assert record["holdout_calendar"][0] == "2001-01-01T00:00:00Z"
+    assert record["best"]["selection"] == regional.SKILL_SELECTION
+    assert record["response_fit"] == regional.recipe()
+    assert record["epochs"] == 2
+    model, source, config, best = snow._source(destination)
+    handoff = destination / "handoff.json"
+    original = handoff.read_bytes()
+    exported = json.loads(original)
+    for wrong in (
+        {},
+        {**exported, "pass_count": 999},
+        {**exported, "model_sha256": ""},
+    ):
+        handoff.write_text(json.dumps(wrong))
+        with pytest.raises(ValueError, match="handoff disagrees"):
+            snow._check_handoff(destination, model, source, best)
+    handoff.write_bytes(original)
+    parity = destination / "transfer_check.csv"
+    original = parity.read_bytes()
+    parity.write_bytes(original.replace(b"high", b"low"))
+    with pytest.raises(ValueError, match="Transfer examples"):
+        snow._check_handoff(destination, model, source, best)
+    parity.write_bytes(original)
+    assert record["holdout_stop_exclusive"] == "2001-01-01T14:00:00Z"
+    # A second invocation verifies the frozen outputs without any new fit.
+    monkeypatch.setattr(regional, "train_regional", lambda *a: pytest.fail("refit"))
+    launcher.run(manifest, destination, regional=True)
+    monkeypatch.setattr(snow, "_predict", lambda *a, **kw: pytest.fail("rescored"))
+    target = next(iter(plan["holdout"]))
+    for f in (
+        manifest,
+        Path(plan["holdout"][target]),
+        root / "hourly" / f"{target}-usgs-hourly.csv",
+        destination / "handoff.json",
+        destination / "transfer_check.csv",
+        destination / "source_audit.csv",
+    ):
+        original = f.read_bytes()
+        # Even semantically equivalent drift invalidates exact provenance.
+        f.write_bytes(original + b"\n")
+        with pytest.raises(ValueError, match="inputs changed"):
+            launcher.run(manifest, destination, regional=True)
+        f.write_bytes(original)
+    provenance = destination / "holdout/provenance.json"
+    changed = dict(record)
+    del changed["input_sha256"]
+    provenance.write_text(json.dumps(changed))
+    with pytest.raises(ValueError, match="inputs changed"):
+        launcher.run(manifest, destination, regional=True)
+    for key, bad in (
+        ("spinup_hours", -1),
+        ("routing_device", "cuda"),
+        ("lstm_device", "cuda"),
+        ("proposal_factor", 2.0),
+        ("holdout_calendar", []),
+        ("holdout_pairs_sharing_divides", []),
+    ):
+        assert record[key] != bad
+        provenance.write_text(json.dumps({**record, key: bad}))
+        with pytest.raises(ValueError, match="metadata"):
+            launcher.run(manifest, destination, regional=True)
+    provenance.write_text(json.dumps(record))
+    with monkeypatch.context() as patch:
+        model, source, config, best = snow._source(destination)
+        older = {**source, "response_fit": {"version": 1}}
+        patch.setattr(snow, "_source", lambda run: (model, older, config, best))
+        with pytest.raises(ValueError, match="regional v11"):
+            launcher.run(manifest, destination, regional=True)
+    launcher.run(manifest, destination, regional=True)
+    (destination / "holdout/summary.csv").write_text("invalid")
+    with pytest.raises(ValueError, match="recorded results"):
+        launcher.run(manifest, destination, regional=True)
+    monkeypatch.setattr(archive, "HOLDOUT_STOP", "2001-01-01 15:00")
+    with pytest.raises(ValueError, match="calendar"):
+        snow._cases(plan, meta, destination / record["best"]["config"])
+    meta["basins"][0]["camels_hourly"]["history"]["replacements"].append("changed")
+    with pytest.raises(ValueError, match="Training case"):
+        snow._cases(plan, meta, destination / record["best"]["config"])
+
+
+def test_regional_standalone_scoring_requires_pinned_station_order(tmp_path, snow):
+    plan = {"epochs": 30, "train": {"a": None}, "holdout": {"b": None, "c": None}}
+    run = tmp_path / "result"
+    snow._check_split(run, plan, regional=False)
+    with pytest.raises(ValueError, match="requires the original training split"):
+        snow._check_split(run, plan, regional=True)
+    run.with_suffix(".split.json").write_text(
+        json.dumps({"train": ["a"], "holdout": ["b", "c"]})
+    )
+    snow._check_split(run, plan, regional=True)
+    for count in (None, 14, 30.0):
+        with pytest.raises(ValueError, match="original snow manifest"):
+            snow._check_split(run, {**plan, "epochs": count}, regional=True)
+    for changed in ({"c": None}, {"c": None, "b": None}):
+        with pytest.raises(ValueError, match="Station order"):
+            snow._check_split(run, {**plan, "holdout": changed}, regional=True)
+
+
+def test_regional_scoring_checks_device_before_loading_cases(
+    tmp_path, snow, monkeypatch
+):
+    run = tmp_path / "result"
+    run.mkdir()
+    (run / "study.json").write_text("{}")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps({"epochs": 30, "train": {"a": None}, "holdout": {"b": None}})
+    )
+    run.with_suffix(".split.json").write_text(
+        json.dumps({"train": ["a"], "holdout": ["b"]})
+    )
+    meta = {"response_fit": {"version": 2}, "routing_device": "cuda:0"}
+    monkeypatch.setattr(snow, "_source", lambda run: (None, meta, None, None))
+    monkeypatch.setattr(snow, "_cases", lambda *a: pytest.fail("loaded cases"))
+    monkeypatch.setattr(snow, "_predict", lambda *a, **kw: pytest.fail("rescored"))
+    with pytest.raises(ValueError, match="fitted routing backend"):
+        snow.score(manifest, run, "cpu")
+    assert not (run / "holdout").exists()
+
+
+def test_scoring_future_run_preserves_training_destination(tmp_path, snow):
+    run = tmp_path / "future"
+    with pytest.raises(FileNotFoundError, match="study.json"):
+        snow.score(tmp_path / "manifest.json", run, "cpu")
+    assert not run.exists()

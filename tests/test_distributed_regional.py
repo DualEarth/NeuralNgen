@@ -518,7 +518,9 @@ def test_gpu_regional_batch_matches_independent_solves(studies, tmp_path, monkey
         m.setattr(
             training,
             "_groups",
-            lambda systems: [slice(i, i + 1) for i in range(len(systems))],
+            lambda systems, *, frozen=False: [
+                slice(i, i + 1) for i in range(len(systems))
+            ],
         )
         solo = tmp_path / "solo"
         train(studies, solo, epochs=2, device="cuda")

@@ -1,0 +1,9 @@
+path,method,target,gauge_weeks,improved,worsened,better_pct,weeks,every_gauge,any_worse,sum_improved,loss_reduction_pct
+adam,adam,same,797,468,329,58.72020075,147,23,124,114,5.764892253
+adam,adam,following,794,451,331,56.80100756,147,16,129,93,4.936276341
+adam,projected,same,797,622,175,78.04265997,147,55,92,132,7.371892951
+adam,projected,following,794,568,215,71.53652393,147,32,110,117,7.781822562
+projected,adam,same,1097,537,560,48.95168642,156,4,152,82,-3.382167056
+projected,adam,following,1094,494,596,45.15539305,156,1,155,69,-6.75034357
+projected,projected,same,1097,774,323,70.55606199,156,24,132,124,6.340361198
+projected,projected,following,1094,676,408,61.79159049,156,10,145,106,4.509916279

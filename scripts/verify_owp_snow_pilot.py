@@ -1,6 +1,7 @@
 """Repeat the short, eight-network source-only OWP development experiment.
 
-Initialize runoff for nine passes and fit three routed epochs through
+Use --response to run the two-stage schedule. The historical defaults
+initialize runoff for nine passes and fit three routed epochs through
 December 30, 2009. Use the following 26 weeks at the eight
 fitting watersheds for epoch selection. Apply the frozen model over those
 same weeks and the following 26 weeks at four other historical training
@@ -17,7 +18,8 @@ from pathlib import Path
 
 import pandas as pd
 import torch
-from owp_pilot_control import fit_control, predict_control
+from owp_pilot_control import fit_control, fit_response_control, predict_control
+from owp_response import completed_evaluations, train_response
 from score_owp_snow import _identities
 from verify_coastal_holdout import _check_fit, _sha256, _source
 
@@ -122,7 +124,7 @@ def _score(folder, predictions, probes, epoch):
     return metrics
 
 
-def run(manifest, directory, *, device="cuda"):
+def run(manifest, directory, *, device="cuda", response=False):
     sources, probes = prepare(json.loads(manifest.read_text()))
     fit = directory / "fit"
     directory.mkdir(parents=True, exist_ok=True)
@@ -130,18 +132,23 @@ def run(manifest, directory, *, device="cuda"):
         directory / "development_probes"
     ) as stage:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        train(
-            sources,
-            fit,
-            device=device,
-            epochs=EPOCHS,
-            pretrain=True,
-            resume=(fit / "latest.pt").is_file(),
-        )
+        if response:
+            train_response(sources, fit, device=device)
+        else:
+            train(
+                sources,
+                fit,
+                device=device,
+                epochs=EPOCHS,
+                pretrain=True,
+                resume=(fit / "latest.pt").is_file(),
+            )
         model, metadata, config, best = _source(fit)
-        _check_fit(fit, EPOCHS, model, best)
+        _check_fit(fit, completed_evaluations(fit, metadata, EPOCHS), model, best)
         # Freeze both models before simulating any of the four other basins.
-        control, history = fit_control(sources, device)
+        control, history = (fit_response_control if response else fit_control)(
+            sources, device
+        )
         chosen = int(history.loc[history.validation_loss.idxmin(), "epoch"])
         for study in probes:
             _check_attributes(study.domain, config)
@@ -196,6 +203,15 @@ if __name__ == "__main__":
     parser.add_argument(
         "--manifest", type=Path, default=Path("/data/ngen/owp_snow/manifest.json")
     )
+    parser.add_argument(
+        "--response",
+        action="store_true",
+        help="Use the two-stage regional runoff schedule",
+    )
     args = parser.parse_args()
     torch.set_num_threads(1)
-    print(run(args.manifest, args.directory).to_string(index=False))
+    print(
+        run(args.manifest, args.directory, response=args.response).to_string(
+            index=False
+        )
+    )

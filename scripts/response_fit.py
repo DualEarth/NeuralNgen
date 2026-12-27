@@ -1,4 +1,4 @@
-"""Residual-only runoff fitting experiment on short hourly training panels."""
+"""Residual-only runoff fitting experiment on hourly training panels."""
 
 import math
 import time
@@ -13,6 +13,7 @@ PASSES = 144
 REFINEMENT = 18
 CONTEXT = 168
 TAPS = 48
+MILESTONES = (PASSES // 2, PASSES, PASSES + REFINEMENT)
 
 
 def estimate_filters(direct, routed):
@@ -89,7 +90,7 @@ def _aligned_period(studies):
     return period
 
 
-def _fit(model, studies, seed, kernels=None):
+def _fit(model, studies, seed, kernels=None, *, checkpoint=None, on_pass=None):
     """Fit one shared projection on synchronized *offsets* in the training clocks.
 
     Rows always retain their own history. Each step sees one week of every
@@ -98,13 +99,42 @@ def _fit(model, studies, seed, kernels=None):
     """
     period = _aligned_period(studies)
     device = model.input_mean.device
-    windows = _training_windows(period)
     weather = torch.cat([s.domain.forcing[:, : period.stop] for s in studies]).to(
         device
     )
     attributes = torch.cat([s.domain.attributes for s in studies]).to(device)
     weights = upstream_weights(studies).to(device)
     targets = torch.cat([s.observed_depth()[:, period] for s in studies])
+    return _fit_arrays(
+        model,
+        period,
+        seed,
+        weather,
+        attributes,
+        weights,
+        targets,
+        kernels,
+        checkpoint=checkpoint,
+        on_pass=on_pass,
+    )
+
+
+def _fit_arrays(
+    model,
+    period,
+    seed,
+    weather,
+    attributes,
+    weights,
+    targets,
+    kernels=None,
+    *,
+    checkpoint=None,
+    on_pass=None,
+):
+    """Fit one stage. Restore optimizer and permutation only within that stage."""
+    device = model.input_mean.device
+    windows = _training_windows(period)
     counts = targets.isfinite().sum(1, keepdim=True)
     if not counts.all():
         raise ValueError("Each gauge needs observed training runoff")
@@ -144,8 +174,15 @@ def _fit(model, studies, seed, kernels=None):
     optimizer = torch.optim.Adam(model.parameters())
     # Use a private permutation stream independent of dropout and initialization.
     order = torch.Generator().manual_seed(seed + 701)
+    start_pass = 0
+    if checkpoint is not None:
+        start_pass = checkpoint["pass"]
+        if not 0 <= start_pass <= passes:
+            raise ValueError("Invalid runoff pass in checkpoint")
+        optimizer.load_state_dict(checkpoint["optimizer"])
+        order.set_state(checkpoint["order"])
     history = []
-    for epoch in range(passes):
+    for epoch in range(start_pass, passes):
         start = time.monotonic()
         phase = (1 + math.cos(math.pi * epoch / passes)) / 2
         rate = maximum * (0.05 + 0.95 * phase)
@@ -188,7 +225,9 @@ def _fit(model, studies, seed, kernels=None):
                 "seconds": time.monotonic() - start,
             }
         )
-        if (epoch + 1) % 12 == 0 or epoch + 1 == passes:
+        if on_pass is not None:
+            on_pass(history[-1], optimizer, order)
+        elif (epoch + 1) % 12 == 0 or epoch + 1 == passes:
             print(
                 f"Runoff pass {epoch + 1}/{passes}, online loss {mean:.5f}", flush=True
             )

@@ -325,3 +325,60 @@ def test_short_nested_benchmark_saves_the_scored_model(
                 / np.nanvar(actual, axis=1),
             )
     assert summary["digest"] == model.digest().hex()
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_response_restarts_before_replay_and_during_refinement(
+    study, check, tmp_path, monkeypatch, device
+):
+    import owp_response as response
+    from verify_coastal_holdout import _check_fit, _source
+
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    fit = response.fit
+    monkeypatch.setattr(fit, "PASSES", 4)
+    monkeypatch.setattr(fit, "REFINEMENT", 2)
+    monkeypatch.setattr(fit, "MILESTONES", (2, 4, 6))
+    monkeypatch.setattr(fit, "TAPS", 3)
+    monkeypatch.setattr(fit, "CONTEXT", 4)
+    monkeypatch.setattr(tr, "CHUNK_HOURS", 19)
+    run = tmp_path / "restart"
+    control = tmp_path / "uninterrupted"
+    response.train_response([study], control, device=device)
+    save = tr._save
+    stops = [1, 4, 5]
+
+    def interrupt(path, state):
+        save(path, state)
+        if stops and len(state["passes"]) == stops[0]:
+            stops.pop(0)
+            raise InterruptedError
+
+    monkeypatch.setattr(tr, "_save", interrupt)
+    for _ in range(3):
+        with pytest.raises(InterruptedError):
+            response.train_response([study], run, device=device)
+    selected = response.train_response([study], run, device=device)
+    assert selected == response.train_response([study], run, device=device)
+    model, metadata, _, best = _source(run)
+    _check_fit(run, response.completed_evaluations(run, metadata, 30), model, best)
+    assert pd.read_csv(run / "history.csv").pass_count.tolist() == [2, 4, 6]
+    assert (run / "travel_time.csv").read_bytes() == (
+        control / "travel_time.csv"
+    ).read_bytes()
+
+    def fields(path):
+        f = pd.read_csv(path)
+        return f[[c for c in f if not c.endswith("seconds")]]
+
+    for key in (
+        "passes.csv",
+        "history.csv",
+        "validation_history.csv",
+        "fitting_history.csv",
+    ):
+        pd.testing.assert_frame_equal(
+            fields(run / key), fields(control / key), check_exact=True
+        )
+    assert _source(control)[0].digest() == model.digest()

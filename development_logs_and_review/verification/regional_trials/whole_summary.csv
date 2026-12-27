@@ -1,0 +1,2 @@
+pass,pass_count,stage,rate,mean_loss,clipped,zero_gradient,divides_without_positive_signal,seconds,model_sha256,backward_windows,optimizer_updates,peak_mb
+1,1,regional,0.002,0.5261283976797181,522,0,0,151.67183797201142,84088ce84d0a8274a0cefb1de8516390242f6971c9bc28ec03aafb3e060a43c7,522,0,13215.195648

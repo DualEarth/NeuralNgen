@@ -1,0 +1,3 @@
+clock,probes,q_below_prior_mean,q_below_each_prior_year,median_q_vs_prior,median_p_vs_prior,closer_to_fitted_qp,closer_to_fitted_rate,median_rmse_mm_h,observed_qp_below_1pct,their_share_of_sum_one_minus_nse_pct
+decade,13,13,2,0.7979188354,0.8903738203,6,5,0.05781795945,2,99.7749193
+short,13,13,2,0.7979188354,0.8903738203,7,7,0.0669777852,2,99.83375354
