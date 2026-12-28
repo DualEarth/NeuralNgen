@@ -1,0 +1,16 @@
+\subsection{NextGen runs the selected LSTM on each divide}\label{sec:owp-interface}
+
+\textbf{NGIAB prepares the inputs.}
+NeuralNgen uses the NextGen in a Box (NGIAB) data preprocessor at revision \texttt{684e173} to subset the v2.2 hydrofabric and average AORC grid cells over each divide by area of intersection. For the UTC hour beginning at \(t\), the input vector contains \texttt{APCP\_surface} ending at \(t+1\) hour in \(\mathrm{mm\,h^{-1}}\), \texttt{TMP\_2maboveground} at \(t\) in kelvin, \texttt{elev\_mean} in meters and \texttt{slope\_mean} in \(\mathrm{m\,km^{-1}}\), in that order. The last two values equal \(z/100\) and \(10\tan(\pi s/180)\), where \(z\) and \(s\) are the stored \texttt{mean.elevation} and \texttt{mean.slope}.
+
+\textbf{The OWP package loads three files.}
+The file \texttt{best.json} identifies the export. Copy \texttt{config.yml} and \texttt{model\_epoch003.pt} together with the scaler at \texttt{train\_data/\allowbreak train\_data\_scaler.yml}. Set \texttt{run\_dir} in the copy to the absolute directory visible to the host. Set each catchment's \texttt{train\_cfg\_file} to a list containing only the copied configuration. The NGIAB Python LSTM template lists six models by default. The OWP Basic Model Interface (BMI) averages predictions across listed models.
+
+\textbf{NextGen advances the model clock.}
+The \texttt{bmi\_python} formulation in NextGen (\texttt{8ccd19b}) loads \texttt{lstm.bmi\_lstm.bmi\_LSTM} from NOAA-OWP (\texttt{9d21f2c}). The host supplies all eight weather fields advertised by that BMI, including shortwave and longwave radiation, surface pressure, specific humidity and two wind components. The selected network reads precipitation and temperature, plus the two configured terrain values. Each divide starts with zero hidden and cell states and retains its own pair across 3,600~s updates. The NeuralNgen alternative, \texttt{neuralngen.distributed.bmi.CatchmentBMI}, exposes the two weather fields used by the network.
+
+\textbf{The host converts depth to lateral flow.}
+The BMI reverses output scaling and clips negative predictions to zero. For hourly runoff \(r\) in millimeters, set \texttt{main\_output\_variable} to \texttt{land\_surface\_water\_\_runoff\_depth}, which returns \(r/1000\) meters. NextGen multiplies depth by local area in square meters and divides by elapsed seconds. For \(A\) in \(\mathrm{km^2}\), this gives \(Ar/3.6\) in \(\mathrm{m^3\,s^{-1}}\), also available as \texttt{land\_surface\_water\_\_runoff\_volume\_flux}. Supply this contribution once to the receiving router, which maintains channel storage and travel time.
+
+\textbf{A replay checks the transfer.}
+We compared hourly OWP BMI calls using a relocated export with batched CPU inference on all source divides for 1--14 September 2018 UTC. We took the largest absolute difference over divides and hours for depth and local flow, and over divides and coordinates for each final recurrent state. We repeated the output comparison in the C++ host with hourly CSV inputs for Steptoe Creek (10244950) and Jacob Fork (02143040). Two runs of the official BMI varied six ancillary weather fields together while holding the four predictors fixed. We compared the resulting local outputs for exact equality.

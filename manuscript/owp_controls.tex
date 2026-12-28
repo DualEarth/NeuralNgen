@@ -1,0 +1,14 @@
+\subsection{The training audit follows each divide through time}
+For each divide and reference rate, we summed lag times weighted by the normalized response. An area-weighted mean over divides gives the watershed lag. We report medians over the 60 watersheds, with each outlet weighted equally. During fitting we recorded the number of updates with zero parameter gradient norm and the number exceeding the clipping limit of one.
+
+For the selected model, we retained each divide's hidden and cell states at the end of fitting. Starting from those states, we imposed zero precipitation for 13 weeks at 278 and 288~K in separate trials. We flagged a divide if either last-week mean exceeded 0.1~\rate. We also screened for cumulative runoff greater than precipitation in both fitting and validation periods. These screens identify responses for review.
+
+\subsection{The CAMELS application uses basin-average weather}
+A separate application of the training procedure used the CAMELS hourly records. In each watershed, every divide received the same precipitation and air temperature. Each retained its own terrain, hydraulic response and recurrent state. The source set comprised 2,348 divides in 41 watersheds. The spatial evaluation comprised 26 other gauges.
+
+The CAMELS fit, recorded as v11, used water year 2001 to initialize state, 2002--2011 for fitting and 2012 for selection. Water years begin on 1 October of the previous calendar year. We applied the selected weights at the 26 withheld gauges and evaluated \(E\), \(|B|\) and joint attainment on observed hours in water year 2013. Each gauge contributed one score to each median.
+
+\subsection{Synthetic outlets allow a check of local runoff}
+We imposed a known runoff response on 116 divides across eight watersheds. Rainfall varied across elevation bands, with the basin mean preserved. A four-store model generated local runoff and the channel calculation delivered the resulting flow to each outlet. These eight synthetic outlet records supplied the hourly training targets. We trained on 52 weeks and evaluated the next 26 weeks for each of three seeds (101, 211 and 353).
+
+At each hour we subtracted the area-weighted basin mean from the individual divide rates separately for simulated and reference runoff. Spatial skill equals one minus the area-weighted sum of squared errors in these deviations divided by the corresponding sum of squared reference deviations, summed across hours. Uniform runoff scores zero and exact recovery scores one. We report the median across 24 combinations of basin and seed. The full methods manuscript gives the store equations and the flow-duration diagnostics.

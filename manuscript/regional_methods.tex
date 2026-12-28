@@ -1,0 +1,54 @@
+\clearpage
+\phase{Regional methods}
+\section{Regional fitting uses a hydraulic response for each divide}\label{sec:v11}
+\subsection{Forty-one outlets constrain a common runoff model}\label{sec:v11sites}
+The regional experiment used 41 watersheds from the OWP snow sample for fitting and 26 additional gauges for spatial evaluation. Each source network drained to one outlet. We traced the upstream closure of the gauged reach or the complete set of incoming reaches at a junction. The 41 source networks contained 2,348 distinct divides and 24,762 hydraulic cells. Every divide had its own terrain attributes and recurrent state. All divides in a watershed received the same basin-average precipitation and temperature.
+
+We used the hourly discharge and North American Land Data Assimilation System (NLDAS) series compiled for the US Catchment Attributes and Meteorology for Large-sample Studies (CAMELS) basins \citep{gauch2021}. To recover discharge in \flow, we multiplied the archived depth rate in \rate{} by the normalization area from the NLDAS forcing header in \area{} and divided by 3.6. We then used the mapped drainage area \(A_g\) to express observed discharge as \(d_{gt}\) on the model footprint. We used the archived UTC hours and masked missing or negative discharge values.
+
+A water year begins on 1 October of the preceding calendar year. The regional procedure, denoted v11, used water year 2001 to initialize state and water years 2002--2011 for fitting. Precipitation and temperature came from basin averages of the Analysis of Record for Calibration (AORC). In the added history before December 2008, we filled gaps with the corresponding NLDAS station, hour and variable and converted temperature to kelvin. We omitted the discharge term at affected hours. Water year 2012 supplied the selection data. Only source records contributed to scaling and optimization.
+
+\subsection{The hydraulic adjoint measures travel to the outlet}\label{sec:kernel}
+At a constant local input \(b\) of 0.01, 0.1 or 1~\rate, we supplied \(a_r b/3.6\)~\flow{} to reach \(r\). We advanced the nonlinear solver in 72~h blocks until outlet discharge agreed with total lateral input to within a relative error of \(10^{-6}\) over the last 12~h, allowing up to 12 blocks. For v11 the proposed Courant number was 0.398 and the acceptance bound was 0.4 (Appendix~\ref{app:hydraulics}).
+
+From this state we simulated another 336~h at the same rate. One reverse calculation gave the sensitivity of the last outlet discharge \(Q_{g,T}\), summed across terminal faces, to each preceding hourly lateral inflow \(q_{r,T-k}\). For \(k=0,\ldots,335\) the raw and normalized responses were
+\begin{equation}\label{eq:taps}
+ h_{rbk}=\frac{\partial Q_{g,T}}{\partial q_{r,T-k}},\qquad
+ K_{rbk}=\frac{\pos{h_{rbk}}}{\sum_{j=0}^{335}\pos{h_{rbj}}}.
+\end{equation}
+Here \(\pos{x}=\max(x,0)\). We required final equilibrium error below \(10^{-3}\), \(\lvert\sum_k h_{rbk}-1\rvert\leq0.01\), and \(\sum_k\pos{-h_{rbk}}\leq0.05\) before normalization. The mean lag of a response was \(\sum_k kK_{rbk}\) hours. We averaged these lags within each network with weights \(a_r/A_g\), then reported the median across outlets at each input rate.
+
+\clearpage
+\subsection{Overlapping windows retain the history of each divide}\label{sec:v11state}
+We separated a local rate \(R\) into three nonnegative increments. The breakpoints \(u=\sqrt{0.01\times0.1}\) and \(v=\sqrt{0.1\times1}\), in \rate, lie midway between successive reference rates on a logarithmic scale. In order of increasing reference rate, the increments were
+\begin{equation}
+ (L_1,L_2,L_3)(R)=
+ \bigl(R-\pos{R-u},\ \pos{R-u}-\pos{R-v},\ \pos{R-v}\bigr).
+\end{equation}
+Their sum equals \(R\). With \(b_j\) the corresponding reference rate, the outlet depth used for fitting was
+\begin{equation}\label{eq:regional}
+ \widehat d_{gt}=\sum_{r\in g}\frac{a_r}{A_g}
+ \sum_{j=1}^3\sum_{k=0}^{335} K_{r b_j k}\,L_j(R_{r,t-k}).
+\end{equation}
+The weights preserve the volume of each increment over its complete response. Lag zero permits arrival within the hour of generation. We evaluated the convolution by a fast Fourier transform, discarded the leading history and kept the target hours. The same operation carried derivatives from residuals back to local runoff. A large input can therefore contribute to all three responses.
+
+\topic{Chronology.} Each of 14 passes began from zero recurrent state. We advanced the network through the initialization year up to 336~h before the first target and detached that state. We divided the 87,648 fitting hours into 48 windows of 167~h and 474 of 168~h. For a target interval \([a,b)\) we started just before \(a-336\), saved the hidden and cell vectors just before \(b-336\), and continued through \(b-1\). We scored only \([a,b)\). The convolution used the preceding 335 runoff values. Backpropagation included all 336 preceding weather hours. The next update started from the saved vectors at \(b-336\), detached from the preceding computation. This advances the stored state by \(b-a\) hours and recomputes the overlap with the updated weights (Figure~\ref{fig:overlap}).
+
+\fig{overlap}{The saved state advances one target window.}{For two consecutive 168-hour targets the first starts at hour zero. Each row starts 336 hours before its target. The arrow marks the state just before hour \(-168\). Each target hour enters the loss once.}
+
+\topic{Updates.} We applied Eq.~\eqref{eq:chunk} in depth units with \(G=41\), \(W=522\), and \(c_g=\sigma_g+0.05~\rate\) in place of \(s_g\). The counts \(N_g\) and population standard deviations \(\sigma_g\) used valid fitting depths. Missing labels left the recurrent trajectory intact. We used 126 units, readout dropout of 0.1, seed 101, Adam and a global gradient norm limit of one. The learning rate in pass \(p\) was \(0.002[0.05+0.475\{1+\cos(\pi(p-1)/14)\}]\).
+
+\topic{Access to observations.} For each divide and window with a valid outlet label, we took the largest absolute derivative of the loss with respect to that divide's hourly runoff over the context and target. We counted a window if at least one positive runoff value had an absolute derivative greater than \(10^{-8}\) times this maximum. We also counted updates with a zero parameter gradient norm and those exceeding the clipping limit.
+
+\clearpage
+\subsection{Frozen hydraulic replays select the regional weights}\label{sec:v11select}
+At passes 7, 10 and 14, we fixed the weights, disabled dropout, and simulated from October 2000 through September 2012. The LSTM supplied hourly lateral inputs to the full nonlinear channel calculation in Appendix~\ref{app:hydraulics}. Channel state and recurrent memory carried across the fitting and validation boundary. At each source gauge we computed hourly efficiency \(E\) and volume bias \(B_V\) as in Section~\ref{sec:transfer}. We selected the pass with the largest number of validation gauges satisfying both \(E\geq0.50\) and \(|B_V|\leq25\%\). Ties favored higher median \(E\), then lower median \(|B_V|\), then the earlier pass.
+
+At the selected weights, we counted divides with positive runoff in fewer than 1\% of fitting hours. We compared the total local runoff depth with precipitation separately over the fitting and validation records and flagged excesses common to both periods. Two additional simulations began at each divide's end-of-fit state. Each received zero precipitation for 13 weeks with temperature held at 278 or 288~K. We recorded the largest week-13 mean across both temperatures and all divides. The observed-weather simulation retained its own state.
+
+\subsection{One frozen model supplies runoff at 26 other rivers}\label{sec:v11transfer}
+We used the selected v11 weights and source normalization constants at 26 evaluation gauges. We initialized recurrent and channel states with December 2008 weather and simulated continuously through September 2013. Every divide used its own terrain and the precipitation and temperature of its watershed. We used observed discharge at these gauges only to score the resulting hydrographs.
+
+We grouped scores by the dates used at the source gauges. January 2009 through September 2011 overlaps fitting, water year 2012 spans selection and water year 2013 follows selection. For each interval and the complete record we computed \(E\) and \(B_V\) from all valid hours at each gauge. The complete record uses one observed mean for the efficiency denominator and one observed volume for the bias denominator at each gauge.
+
+Each gauge contributed one value to the median of \(E\) and one to the median of \(|B_V|\). We counted gauges satisfying the efficiency and volume thresholds separately and jointly using unrounded values. Figure~\ref{fig:transfer} orders the water year 2013 scores by decreasing efficiency, breaking ties by USGS identifier. Positive bias indicates excess predicted volume. To retain detail near the thresholds, the coordinates are \(\operatorname{asinh}[(E-0.50)/0.10]\) and \(\operatorname{asinh}(B_V/25)\), with \(B_V\) in percent. Ticks give original values. A gauge meets both criteria when the points in its row fall inside the two shaded ranges.

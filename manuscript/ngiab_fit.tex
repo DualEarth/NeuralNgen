@@ -1,0 +1,24 @@
+\subsection{The 60 training networks share a single optimizer}\label{sec:ngfit}
+The regional NGIAB fit used a fresh set of weights. All 2,888 training divides retained their own weather, terrain and recurrent states in a fixed order. The 60 outlet gauges provided 2,024,253 valid station hours for fitting and 508,698 for validation. The 20 reserve networks contained another 951 divides. They contributed only to spatial evaluation.
+
+\topic{Scaling.} Each weather observation contributed once per training divide and fitting hour. Each terrain value contributed once per training divide. Observed discharge in \flow{} multiplied by 3.6 and divided by upstream area in \area{} gave an equivalent depth rate in \rate. We pooled valid fitting rates across gauges for the output transformation. Table~\ref{tab:ngscale} reports population moments rounded for display. Inference uses the saved scaler at full precision.
+
+\begin{blocktable}{ngscale}{\topic{The four inputs and the runoff target use source data.} Local runoff equals the nonnegative part of the rescaled linear output.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrr@{}}
+\toprule
+Variable & Units & Mean & Standard deviation\\
+\midrule
+Precipitation & \rate & 0.16019 & 0.87743\\
+Air temperature & K & 284.561 & 9.978\\
+Mean elevation & m & 617.675 & 474.600\\
+Mean land slope & \(\mathrm{m\,km^{-1}}\) & 159.632 & 153.077\\
+Equivalent runoff & \rate & 0.10265 & 0.19895\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+\topic{State and optimization.} We initialized the model with seed 101. Each of 14 passes began at zero state on 1 September 2018. The first 384 hours advanced the recurrent state with fixed weights. Recomputing the next 336 hours supplied the rest of the 720-hour initialization. The 35,064 fitting hours from October 2018 through September 2022 formed 48 windows of 167 hours and 161 of 168 hours. Each update included every training network. The previous 336 hours entered the gradient calculation at each step. We tracked the number of divides with a nonzero derivative at positive runoff over each pass.
+
+\topic{Validation.} We evaluated the model after passes 7, 10 and 14 using continuous nonlinear routing from the first initialization hour through September 2023. We ranked the candidates on the 60 source gauges in water year 2023 by joint successes, then by higher median efficiency, lower median absolute bias and earlier pass. The selected weights and scaling constants remained fixed during reserve evaluation.
+
+\topic{Terrain coverage.} After scoring, we compared each reserve divide's elevation and slope with the training minimum and maximum for that attribute. We summed the area of divides outside either interval once and divided by the watershed area. This fraction quantifies extrapolation in individual predictors. A fraction of zero still allows new combinations of attributes.

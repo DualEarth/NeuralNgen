@@ -11,8 +11,11 @@ import hashlib
 import json
 import time
 from datetime import date, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import numpy as np
@@ -22,18 +25,66 @@ import pandas as pd
 GAUGES = {"11143200": "nex-3326496", "11143250": "wb-3326500"}
 API = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items"
 CFS_TO_CMS = 0.3048**3
+# The USGS series can mix whole seconds and fractional seconds in one page.
+# pandas 1.x accepted mixed ISO timestamps before the named parser existed.
+_ISO_TIMES = "ISO8601" if int(pd.__version__.split(".")[0]) >= 2 else None
+
+
+# A regional collection can request several stations at once. All download
+# threads share the server's cooldown even when a single station reaches it.
+_request_lock = Lock()
+_resume_at = 0.0
+_request_spacing = 0.0
+# During the regional collection, a depleted anonymous quota recovered at
+# approximately one response per 24 seconds. Leave a margin after HTTP 429.
+_RECOVERY_SECONDS = 25.0
+
+
+def _pause_for_limit(header):
+    global _resume_at, _request_spacing
+    try:
+        delay = int(header)
+    except (TypeError, ValueError):
+        try:
+            delay = parsedate_to_datetime(header).timestamp() - time.time()
+        except (TypeError, ValueError, OverflowError):
+            delay = 60
+    with _request_lock:
+        _resume_at = max(_resume_at, time.monotonic() + max(delay, 0) + 1)
+        _request_spacing = _RECOVERY_SECONDS
+    print(f"USGS request limit. Waiting at least {max(delay, 0):.0f} s.", flush=True)
+
+
+def _wait_for_usgs():
+    global _resume_at
+    while True:
+        with _request_lock:
+            now = time.monotonic()
+            delay = _resume_at - now
+            if delay <= 0:
+                # Reserve one slot before releasing the lock. Threads that
+                # woke at the same time must recheck the shared deadline.
+                _resume_at = now + _request_spacing
+                return
+        time.sleep(delay)
 
 
 def _download(url):
     request = Request(url, headers={"Accept-Encoding": "gzip"})
     for attempt in range(3):
+        _wait_for_usgs()
         try:
             with urlopen(request, timeout=100) as response:
                 raw = response.read()
                 if response.headers.get("Content-Encoding") == "gzip":
                     return gzip.decompress(raw)
                 return raw
-        except (OSError, EOFError):
+        except (OSError, EOFError) as exc:
+            if isinstance(exc, HTTPError) and exc.code == 429:
+                _pause_for_limit((exc.headers or {}).get("Retry-After"))
+                if attempt == 2:
+                    raise
+                continue
             if attempt == 2:
                 raise
             time.sleep(2 ** (attempt + 1))
@@ -63,7 +114,7 @@ def _hourly(document, gauge, start, stop, *, selected_stop=None):
     series_id = frame.time_series_id.iloc[0]
     if not frame.time.str.contains(r"(?:Z|[+-]\d\d:\d\d)$", na=False).all():
         raise ValueError("Expected explicit UTC offsets")
-    frame.index = pd.to_datetime(frame.time, utc=True)
+    frame.index = pd.to_datetime(frame.time, utc=True, format=_ISO_TIMES)
     begin = pd.Timestamp(start, tz="UTC")
     end = pd.Timestamp(stop, tz="UTC")
     if (

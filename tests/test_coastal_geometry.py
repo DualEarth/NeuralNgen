@@ -92,3 +92,43 @@ def test_separate_reports_and_spatial_independence(audit, tmp_path, monkeypatch)
     footprints[first] = footprints[second]
     with pytest.raises(ValueError, match="overlaps"):
         audit.check_all(tmp_path, supplemental=True)
+
+
+@pytest.mark.parametrize(
+    "conflict", [None, "geometry", "toid", "type", "vpuid", "poi_id", "missing_poi"]
+)
+def test_multiple_points_of_interest_must_describe_one_junction(
+    audit, monkeypatch, tmp_path, conflict
+):
+    rows = gpd.GeoDataFrame(
+        {
+            "id": ["nex-1"] * 2,
+            "toid": ["wb-1"] * 2,
+            "type": ["nexus"] * 2,
+            "vpuid": ["18"] * 2,
+            "poi_id": [123, 456],
+        },
+        geometry=[shapely.Point(1, 2)] * 2,
+        crs=5070,
+    )
+    if conflict == "geometry":
+        rows.at[1, "geometry"] = shapely.Point(1, 2.01)
+    elif conflict == "poi_id":
+        rows.at[1, conflict] = 123
+    elif conflict == "missing_poi":
+        rows.at[1, "poi_id"] = None
+    elif conflict:
+        rows.at[1, conflict] = "different"
+    monkeypatch.setattr(audit.gpd, "read_file", lambda *args, **kwargs: rows)
+    args = (tmp_path / "test.gpkg", "nexus", "id", ["nex-1"])
+    if conflict:
+        with pytest.raises(ValueError):
+            audit.layer(*args)
+    else:
+        result = audit.layer(*args)
+        assert result.index.tolist() == ["nex-1"]
+        assert result.at["nex-1", "toid"] == "wb-1"
+        assert len(rows) == 2 and "poi_id" in rows
+    # POI handling cannot suppress repeated reaches at the same point.
+    with pytest.raises(ValueError):
+        audit.layer(tmp_path / "test.gpkg", "flowpaths", "id", ["nex-1"])

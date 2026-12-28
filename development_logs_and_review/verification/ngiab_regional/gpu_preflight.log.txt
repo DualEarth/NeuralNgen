@@ -1,0 +1,10 @@
+Loaded all training signatures and responses 17.082684200024232
+Gauges per update 52 60 window count per gauge 184 209
+Persistent vs uninterrupted routed depth maximum difference 0.0
+Persistent vs uninterrupted routed depth maximum difference 0.0
+Gradient check slice(720, 887, None) loss 0.28661978161669827 gradient norm 10.552024841308594 active divides 2739
+Gradient check slice(887, 1055, None) loss 2.220297366185622 gradient norm 10.370296478271484 active divides 2739
+Peak PyTorch allocated GiB 33.29896068572998
+Frozen channel group slice(0, 48, None) max absolute volume residual m3 1.5279510989785194e-09
+Frozen channel group slice(48, 60, None) max absolute volume residual m3 6.752088665962219e-09
+Complete. No optimizer updates. Checkpoint unchanged. Seconds 24.17143079196103

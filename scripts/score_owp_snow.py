@@ -1,4 +1,4 @@
-"""Evaluate a completed OWP snow fit on the fixed spatial holdout.
+"""Evaluate a completed OWP fit on the fixed CAMELS or NGIAB spatial holdout.
 
 The full period excludes spin-up. The test period also excludes all dates
 used for fitting and model selection. Each row describes one gauge.
@@ -9,12 +9,14 @@ import json
 from itertools import zip_longest
 from pathlib import Path
 
+import ngiab_cases
 import pandas as pd
 import torch
 from owp_response import completed_evaluations
 from verify_coastal_holdout import (
     IDENTITIES,
     _check_fit,
+    _inputs,
     _json,
     _scores,
     _sha256,
@@ -47,7 +49,13 @@ def _cases(plan, source, config):
             "Expected disjoint, nonempty training and holdout station sets"
         )
     basins = source.get("basins", [source])
-    by_id = {b["camels_hourly"]["gauge_id"]: b for b in basins}
+    ngiab = plan.get("collection") == "ngiab"
+    if ngiab:
+        # Native cases are identified by their outlets in study.json. The
+        # registered USGS order is pinned before the first hydraulic solve.
+        by_id = dict(zip(train, basins, strict=True))
+    else:
+        by_id = {b["camels_hourly"]["gauge_id"]: b for b in basins}
     if len(by_id) != len(basins) or by_id.keys() != train.keys():
         raise ValueError("Training gauges disagree with study.json")
 
@@ -59,7 +67,10 @@ def _cases(plan, source, config):
     loader = load_study
     target_calendar = calendar
     stop = None
-    if source.get("response_fit", {}).get("version") == 2:
+    if ngiab:
+        loader = ngiab_cases.load_case
+        stop = ngiab_cases.CLOCK[-1]
+    elif source.get("response_fit", {}).get("version") == 2:
         from owp_archive import FIT, HOLDOUT_STOP, ORIGINAL, START, load_archive
 
         stop = pd.Timestamp(HOLDOUT_STOP)
@@ -75,11 +86,17 @@ def _cases(plan, source, config):
         basin = by_id[gauge]
         edges = [0, study.train.start, study.validation.start, study.test.start]
         if (
-            not study.camels_source
-            or study.camels_source["gauge_id"] != gauge
-            or list(study.domain.times[edges]) != calendar
-            or study.camels_source.get("history")
-            != basin["camels_hourly"].get("history")
+            list(study.domain.times[edges]) != calendar
+            or (ngiab and "camels_hourly" in basin)
+            or (
+                not ngiab
+                and (
+                    not study.camels_source
+                    or study.camels_source["gauge_id"] != gauge
+                    or study.camels_source.get("history")
+                    != basin["camels_hourly"].get("history")
+                )
+            )
             or (
                 stop is not None
                 and basin.get("validation_observations")
@@ -103,8 +120,10 @@ def _cases(plan, source, config):
         f"Checking {len(targets)} holdouts for spatial overlap with fitting", flush=True
     )
     for gauge, case in targets.items():
-        study = load_study(case)
-        if not study.camels_source or study.camels_source["gauge_id"] != gauge:
+        study = ngiab_cases.load_case(case) if ngiab else load_study(case)
+        if not ngiab and (
+            not study.camels_source or study.camels_source["gauge_id"] != gauge
+        ):
             raise ValueError(f"Holdout station mismatch for {gauge}")
         overlap = fitted & _identities(study)
         if overlap:
@@ -176,7 +195,12 @@ def _score_inputs(manifest, run, plan, source, model, config, studies):
     split = run.with_name(run.name + ".split.json")
     if split.is_file():
         files.append(split)
-    for path, study in zip(map(Path, plan["holdout"].values()), studies):
+    if plan.get("collection") == "ngiab":
+        files.append(ngiab_cases.REGISTRY)
+    for path, study in zip(map(Path, plan["holdout"].values()), studies, strict=True):
+        if plan.get("collection") == "ngiab":
+            files.extend(_inputs(path, study)[0])
+            continue
         case = _json(path)
         files.extend(
             path.parent / case[k] for k in ("fabric", "attributes") if k in case
@@ -202,8 +226,10 @@ def _score_inputs(manifest, run, plan, source, model, config, studies):
 
 def _score_metadata(plan, model, source, best, epochs, device, studies):
     """Construct scored roles, clocks and hydraulics independently of the saved record."""
+    targets = list(plan["holdout"])
     return {
         "best": best,
+        **({"collection": plan["collection"]} if "collection" in plan else {}),
         "epochs": epochs,
         **(
             {"response_fit": source["response_fit"]} if "response_fit" in source else {}
@@ -231,9 +257,9 @@ def _score_metadata(plan, model, source, best, epochs, device, studies):
         "train": list(plan["train"]),
         "holdout": list(plan["holdout"]),
         "holdout_pairs_sharing_divides": [
-            [a.camels_source["gauge_id"], b.camels_source["gauge_id"]]
+            [targets[i], targets[j]]
             for i, a in enumerate(studies)
-            for b in studies[:i]
+            for j, b in enumerate(studies[:i])
             if not set(a.domain.network.divide_ids).isdisjoint(
                 b.domain.network.divide_ids
             )
@@ -252,7 +278,10 @@ def check_manifest_epochs(plan):
 
 
 def _check_split(run, plan, *, regional):
-    if regional:
+    if plan.get("collection") == "ngiab":
+        if not regional:
+            raise ValueError("NGIAB scoring requires the persistent regional procedure")
+    elif regional:
         check_manifest_epochs(plan)
     split = run.with_name(run.name + ".split.json")
     if regional and not split.is_file():
@@ -299,16 +328,20 @@ def score(manifest, run, device, *, expected_plan=None):
         raise FileNotFoundError(run / "study.json")
     with _publish(run / "holdout") as stage:
         plan = _json(manifest)
+        if "reserve" in plan:
+            plan = ngiab_cases.read_plan(manifest)
+        elif "collection" in plan:
+            raise ValueError("Unexpected collection in snow manifest")
         if expected_plan is not None and plan != expected_plan:
-            raise ValueError("Snow manifest changed during training")
+            raise ValueError("Station manifest changed during training")
         model, source, config, best = _source(run)
         regional = source.get("response_fit", {}).get("version") == 2
         _check_split(run, plan, regional=regional)
         if regional and device != torch.device(source["routing_device"]).type:
             raise ValueError("Regional scoring requires the fitted routing backend")
-        if type(plan["epochs"]) is not int:
+        if plan.get("collection") != "ngiab" and type(plan["epochs"]) is not int:
             raise ValueError("Expected an integer epoch count in the snow plan")
-        epochs = completed_evaluations(run, source, plan["epochs"])
+        epochs = completed_evaluations(run, source, plan.get("epochs"))
         _check_fit(run, epochs, model, best)
         if regional:
             _check_handoff(run, model, source, best)
@@ -360,7 +393,7 @@ def verified_summary(manifest, run, plan):
     if source.get("response_fit", {}).get("version") != 2:
         raise ValueError("Expected a completed regional v11 fit")
     _check_split(run, plan, regional=True)
-    epochs = completed_evaluations(run, source, plan["epochs"])
+    epochs = completed_evaluations(run, source, plan.get("epochs"))
     _check_fit(run, epochs, model, best)
     record = _json(directory / "provenance.json")
     names = {"metrics.csv", "summary.csv", *(f"{g}.csv" for g in plan["holdout"])}

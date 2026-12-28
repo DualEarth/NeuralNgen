@@ -1,0 +1,17 @@
+\section{Deployment requires a coupled evaluation}\label{sec:limits}
+\subsection{The receiving system determines travel time}
+The OWP Python comparison checks local depths, flow and memory in the first 336 hours. The embedded runs used a standalone C++ executable with Python, SQLite and UDUNITS, an hourly CSV provider and the original catchment geometries. The NGIAB container, its NetCDF clock, operational routing and a coupled restart remain unverified. A receiving installation can test each boundary in sequence.
+
+\begin{enumerate}
+\setlength{\itemsep}{2pt}
+\item Verify the exported configuration, scaler and weights. Compare local depth and flow for both synthetic sequences and then for the two mapped networks in Table~\ref{tab:owp-parity}.
+\item Check a storm in the actual NetCDF provider. Compare the precipitation total and hour of arrival, temperature at the start of the interval, divide area and ordered model inputs with the preparation record. Include the first and last weather hours.
+\item Supply identical lateral flows to the receiving router and the training replay. Compare inflow volume, change in storage, outlet volume and event timing. At each complete junction sum the incoming terminal faces once. Record the receiving geometry, boundary conditions and routing time step.
+\item Stop the coupled run during recession. Restore the clock, hidden and cell states by divide and the complete channel state. Compare every subsequent local depth and outlet discharge with an uninterrupted realization.
+\end{enumerate}
+
+\subsection{Independent observations constrain local predictions}
+A nonzero derivative measures access to an outlet residual. Shared weights couple predictions across divides, and the local errors can have different signs. Compensating errors can also produce the same outlet discharge. Interior gauges, independent tributary balances and measured travel times can test these effects separately. An evaluation of unseen extremes examined peak discharge errors across return periods \citep{song2026physics}. The eight-month reserve period supports a check of period maxima. It provides little evidence about rare-event frequency.
+
+\subsection{Additional basins require a common test}
+Each regional application documents the training procedure on its own calendar and gauge set. There is no independently trained baseline for a comparison of methods. The three snow-dominated reserves and single dry reserve offer few replicates. The resampling intervals condition on one fit and one calendar. A sample-size experiment evaluated temporal validation across training sets of 13 to 531 basins \citep{gauchsample2021}. For spatial transfer, use nested training samples, several initializations and complete water years at a common set of independent gauges.

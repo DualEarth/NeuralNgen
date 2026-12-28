@@ -1,0 +1,50 @@
+\clearpage
+\subsection{The diagnostics cover four reserved outlets and 116 divides}\label{sec:fdcresults}
+The measured records in Section~\ref{sec:fdcmethods} support an outlet calculation for each of four reserved basins and three initializations. The synthetic records also support a local calculation at each divide and an assessment of the spatial pattern within each basin (Table~\ref{tab:fdctrials}). Each coefficient uses the same sites and seeds.
+
+\begin{blocktable}{fdctrials}{\topic{Each row summarizes three initializations.} The four reserved outlets cover water year 2012. The 116 synthetic divides cover 26 evaluation weeks. We report counts meeting both criteria and medians of efficiency, absolute volume bias and normalized divergence. Spatial skill \(S\) is the median across 24 synthetic basin and seed pairs.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+Evaluation & \(\lambda\) & Both goals & \(E\) & \(|B_V|\) (\%) & FDC divergence & \(S\)\\
+\midrule
+Measured outlets & 0 & 4/12 & 0.426 & 23.8 & 0.0116 & \\
+& 0.1 & 4/12 & 0.458 & 31.5 & 0.0176 & \\
+& 1 & 7/12 & 0.572 & 13.5 & 0.0090 & \\
+\midrule
+Synthetic local runoff & 0 & 155/348 & 0.805 & 16.3 & 0.0228 & 0.801\\
+& 0.1 & 185/348 & 0.797 & 19.4 & 0.0149 & 0.716\\
+& 1 & 177/348 & 0.797 & 19.1 & 0.0158 & 0.745\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+\topic{Measured outlet records.} At the eight fitting outlets in water year 2012, the counts meeting both goals were 6, 8 and 8 of 24 for \(\lambda=0,0.1,1\), respectively. The corresponding fitting times across the three seeds were 353, 361 and 365~s for 21,924 updates per coefficient.
+
+\topic{Local runoff under spatially varying rainfall.} With \(\lambda=1\), 51, 58 and 68 of the 116 divides met both goals for seeds 101, 211 and 353, respectively. The corresponding median spatial scores were 0.716, 0.750 and 0.743. These scores describe the deviations of hourly runoff from each basin's area mean.
+
+\topic{The reference gauge can fall outside the local curves.} Across 34,944 ranks per rainfall field, the routed reference lay outside the range of local curves at 11.30\% of ranks with shared rainfall and 19.26\% with variable rainfall. In the variable-rainfall simulation of network 03455500, local maxima ranged from 15.16 to 19.59~\rate. The divides peaked at different hours. The largest simultaneous area mean was 9.51~\rate{} and the routed peak was 9.23~\rate.
+
+\clearpage
+\subsection{Local and spatial gradients have distinct directions}\label{sec:fdcgradresults}
+The calculation in Section~\ref{sec:fdcgrad} holds the weights fixed. At pass 100 the hourly outlet gradient had a positive cosine with the local error gradient in 51 of 52 weeks and with the spatial error gradient in 14 weeks. With equal coefficients on the hourly and flow-duration terms these counts were 52 and 9 weeks.
+
+\begin{blocktable}{alignment}{\topic{Gradient alignment depends on the error being measured.} Each row uses the same synthetic trajectories at two checkpoints from one fit. The first pair of columns gives the median weekly cosine with the gradient of local runoff error. The last pair counts weeks with a positive cosine for the spatial error after removing the hourly basin mean. \(R\) is the hourly residual loss and \(F\) is weekly FDC divergence.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{Local cosine}&\multicolumn{2}{c}{Spatial cosine \(>0\)}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Outlet objective & Pass 25 & Pass 100 & Pass 25 & Pass 100\\
+\midrule
+\(R\) & 0.967 & 0.911 & 27/52 & 14/52\\
+\(R+0.1F\) & 0.963 & 0.887 & 27/52 & 14/52\\
+\(R+F\) & 0.924 & 0.857 & 27/52 & 9/52\\
+\(F\) & 0.714 & 0.837 & 21/52 & 8/52\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+\topic{The order of averaging matters.} Table~\ref{tab:alignment} summarizes a separate calculation in each week. At pass 100, averaging the parameter gradients first gave a cosine of 0.998 between the residual and weekly FDC directions. Their cosines with the local error gradient were 0.936 and 0.934. Their cosines with the spatial error gradient were \(-0.389\) and \(-0.388\).
+
+\topic{Longer duration curves yielded similar directions.} With the same simulated hydrograph at pass 100, the mean weekly divergence was 0.0421 and the divergence of the full fitting record was 0.0123. Pooling all hours allows opposite differences in exceedance frequency to cancel across weeks before squaring. The gradients of these two FDC objectives had a cosine of 0.999. At pass 25 the cosine was 0.994.
+
+\topic{Fixed basin volumes isolate redistribution.} At pass 100, holding each hourly basin volume fixed gave a median cosine across eight basins of 0.0619 for the residual gradient, 0.0016 for weekly FDC divergence and 0.0043 for the full-record FDC. With the same travel response applied to the reference and prediction, the residual cosine was 0.167 and the full-record FDC cosine was 0.0045. These values describe local sensitivity around one trained solution. Table~\ref{tab:fdctrials} reports the outcomes of separate fits.

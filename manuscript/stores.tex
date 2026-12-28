@@ -1,0 +1,31 @@
+\clearpage
+\phase{Synthetic runoff}
+\section{Four water stores supply the local reference}\label{app:stores}
+The controlled experiment in Section~\ref{sec:fdcmethods} used snow, soil, rapid and slow storage at each divide. The equations below advance one hour. Amounts are in millimeters. With \(z\) in meters and slope \(s\) in meters per kilometer, define \(f=s/(s+85)\) and \(h=z/(z+700)\). The soil capacity and the two reservoir time constants in hours were
+\begin{equation}
+ C=175-80f+25h,\qquad \tau_f=2+15(1-f),\qquad \tau_b=24(15+60h).
+\end{equation}
+The initial soil storage was \(0.4C\). All other stores started empty. The same precipitation \(P\) and temperature \(T\) supplied the reference and the LSTM for each divide. We used \(c=T-273.15\) in degrees Celsius in the storage equations.
+
+\subsection{Snowmelt and rainfall enter the soil and rapid store}
+Let \(N\) be the snow storage and \(U\) the soil storage at the beginning of the hour. We added snowfall \(I\), melted an amount \(M\) limited by available snow and computed liquid input \(W\),
+\begin{align}
+ I&=P\min\{1,\max[0,(2-c)/3]\},\\
+ M&=\min\{N+I,(0.09+0.07h)\pos{c}\},\\
+ N'&=N+I-M,\qquad W=P-I+M.
+\end{align}
+A fraction of liquid water bypassed the soil. This flux \(B\) and any excess \(X\) above capacity entered the rapid store. Evaporation \(D\) preceded recharge \(Z\) of the slow store. The successive updates were
+\begin{align}
+ B&=W[0.03+0.20f+0.45(U/C)^3],\\
+ X&=\pos{U+W-B-C},\qquad U_1=U+W-B-X,\\
+ D&=\min\{U_1,0.008\pos{c+3}\,U_1/C\},\qquad U_2=U_1-D,\\
+ Z&=U_2[0.0004+0.0012(U_2/C)^2],\qquad U'=U_2-Z.
+\end{align}
+
+\subsection{Reservoir releases give the hourly runoff target}
+We added \(B+X\) to the rapid storage \(V_f\) and \(Z\) to the slow storage \(V_b\). Each reservoir released a fraction \(d_i=1-\exp(-1/\tau_i)\) of its updated storage during the hour. The reference runoff and final storage were
+\begin{align}
+ R&=d_f(V_f+B+X)+d_b(V_b+Z),\\
+ V'_f&=(1-d_f)(V_f+B+X),\qquad V'_b=(1-d_b)(V_b+Z).
+\end{align}
+We checked that initial storage plus precipitation equaled final storage plus evaporation and runoff to within \(10^{-8}\)~mm per divide over the simulation. Converting \(R\) to lateral inflow with Eq.~\eqref{eq:lateral} and routing with the nonlinear solver supplied the synthetic gauge observations. The unaggregated \(R\) series supplied the independent local reference for evaluation.

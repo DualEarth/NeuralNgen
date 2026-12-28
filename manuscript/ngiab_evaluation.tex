@@ -1,0 +1,18 @@
+\subsection{The outlet loss identifies catchments with a training signal}\label{sec:ngsignal}
+A divide is a catchment draining locally to one reach. For each divide we included windows with at least one observation at its outlet. We took the absolute derivative of the loss with respect to each hourly runoff rate in the context and target. A window counted if a positive runoff rate had a derivative magnitude exceeding \(10^{-8}\) times the maximum magnitude for that divide and window. For each pass we counted divides meeting this condition at least once and in every eligible window. Figure~\ref{fig:training_coverage}a shows the latter count as a percentage of all 2,888 divides.
+
+\subsection{Source discharge determines the selected weights}
+For observed discharge \(y_t\) and simulated discharge \(q_t\), let \(M\) contain the observed hours and let \(\bar y_M\) be their observed mean. We used the Nash--Sutcliffe efficiency \(E\) \citep{nash1970}. Signed volume bias \(B\) and the relative error \(P\) in the period maximum use the same hours.
+\begin{align}
+E&=1-\frac{\sum_{t\in M}(q_t-y_t)^2}{\sum_{t\in M}(y_t-\bar y_M)^2},\qquad
+ B=100\left(\frac{\sum_{t\in M}q_t}{\sum_{t\in M}y_t}-1\right),\label{eq:ngskill}\\
+P&=100\left(\frac{\max_{t\in M}q_t}{\max_{t\in M}y_t}-1\right).\label{eq:ngpeak}
+\end{align}
+The two maxima can occur at different times. Negative \(B\) denotes a volume deficit and negative \(P\) a smaller simulated maximum. Figure~\ref{fig:training_coverage}b assigns each source gauge to one of four groups by whether its validation scores meet both criteria, either criterion alone or neither.
+
+\subsection{Twenty watersheds test transfer across space and time}\label{sec:ngreserve}
+We initialized the selected model in September 2018 and simulated each reserve continuously through May 2024. We calculated gauge scores separately on the source fitting dates, source validation dates, the following eight months and the combined post-initialization record. Every interval withholds the watershed. Only October 2023 through May 2024 also follows selection. We count a joint success if the same gauge has \(E\geq0.50\) and \(|B|\leq25\%\). Each gauge counts once per interval and belongs to one climate group.
+
+Figure~\ref{fig:reserve_skill} orders the 20 test gauges by decreasing \(E\). Positions use \(\operatorname{asinh}[(E-0.50)/0.10]\), \(\operatorname{asinh}(B/25)\) and \(\operatorname{asinh}(P/25)\) to retain extreme values. Labels give the original units. The symbols use unrounded scores. We also summarized \(P\) for the gauges meeting both criteria to assess how the two criteria constrain high flows.
+
+We drew 10,000 samples of 20 reserve gauges with replacement (PCG64, seed 101), keeping each gauge's scores together. We report the 2.5th and 97.5th percentiles of the resampled medians or fractions. These ranges describe sensitivity to gauge composition for the fitted model and dates.

@@ -207,7 +207,7 @@ class Panel:
         }
 
 
-def train_regional(studies, directory, *, device="cuda"):
+def train_regional(studies, directory, *, device="cuda", prepare_only=False):
     """Use only source labels, saving at every pass and every frozen evaluation."""
     run = Path(directory)
     device = torch.device(device)
@@ -226,13 +226,19 @@ def train_regional(studies, directory, *, device="cuda"):
         region.prepare_routing(required=str(region.device))
         ck = _open(run, region)
         print(
-            f"Training on {region.device}, routing on {region.routing_device}, "
+            f"{'Preparing' if prepare_only else 'Training'} on {region.device}, "
+            f"routing on {region.routing_device}, "
             f"{region.gauges} gauges, {sum(len(s.domain.network) for s in studies)} divides, "
             f"{MILESTONES[-1]} chronological passes",
             flush=True,
         )
         n = len(ck["passes"])
         with tr._recurrent_precision(ck):
+            if prepare_only:
+                if n:
+                    raise ValueError("Hydraulic preparation requires an untrained run")
+                _responses(run, region, ck)
+                return None
             if n in MILESTONES and ck["epoch"] < MILESTONES.index(n) + 1:
                 _evaluate(run, region, ck)
             if n < MILESTONES[-1]:
@@ -241,6 +247,11 @@ def train_regional(studies, directory, *, device="cuda"):
                 if n:
                     optimizer.load_state_dict(ck["progress"]["optimizer"])
                 for number in range(n + 1, MILESTONES[-1] + 1):
+                    print(
+                        f"Starting pass {number}/{MILESTONES[-1]} with "
+                        f"{len(panel.windows)} chronological windows",
+                        flush=True,
+                    )
                     row = panel.fit_pass(region.local, optimizer, number)
                     tr._write_csv(
                         run / f"training_signal-{number:03d}.csv",

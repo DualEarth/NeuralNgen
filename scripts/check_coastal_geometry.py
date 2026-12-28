@@ -115,7 +115,17 @@ def preflight(source, station):
 
 
 def layer(path, name, key, expected):
-    data = gpd.read_file(path, layer=name).set_index(key, verify_integrity=True)
+    data = gpd.read_file(path, layer=name)
+    if name == "nexus" and "poi_id" in data:
+        # A v2.2 junction can carry several points of interest (Redwood Creek).
+        # Compare every other field, including geometry and the receiving reach.
+        # The source rows stay intact. Conflicting junctions fail the unique
+        # index check below just as they do for the other layers.
+        repeated = data.loc[data.duplicated(key, keep=False)]
+        if repeated.poi_id.isna().any() or repeated.duplicated([key, "poi_id"]).any():
+            raise ValueError(f"{path.stem} ambiguous points of interest in nexus")
+        data = data.drop(columns="poi_id").drop_duplicates()
+    data = data.set_index(key, verify_integrity=True)
     if set(data.index) != set(expected):
         raise ValueError(f"{path.stem} {name} IDs differ from the active model")
     if data.crs is None or data.crs.to_epsg() != 5070:

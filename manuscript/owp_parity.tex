@@ -1,0 +1,20 @@
+\subsection{The OWP BMI reproduced local runoff on 2,888 divides}\label{sec:owp-parity}
+
+The selected NGIAB export produced 597,016 positive hourly depths in 970,368 comparisons. The largest absolute difference between the official one-hour implementation and batched inference was below \(10^{-6}\)~mm of local runoff. At the end of the 336-hour sequence, the largest absolute differences across the 126 coordinates of each divide's hidden and cell states were \(1.67\times10^{-6}\) and \(6.87\times10^{-5}\), respectively.
+
+\begin{table}[htbp]
+\centering
+\caption{The export preserved hourly depth and local flow. The two right columns give maximum absolute differences from batched inference. Both NextGen rows use the same 15 divides.}\label{tab:owp-parity}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\hline
+Execution path & Divides & Divide hours & Depth (mm) & Flow (\(\mathrm{m^3\,s^{-1}}\))\\
+\hline
+OWP BMI in Python & 2,888 & 970,368 & \(9.58\times10^{-7}\) & \(5.23\times10^{-6}\)\\
+OWP BMI in NextGen & 15 & 5,040 & \(7.82\times10^{-8}\) & \(2.28\times10^{-7}\)\\
+NeuralNgen BMI in NextGen & 15 & 5,040 & \(7.45\times10^{-8}\) & \(1.67\times10^{-7}\)\\
+\hline
+\end{tabular}
+\end{table}
+
+Changing the six ancillary weather values left all 5,040 pairs of NextGen depth and flow outputs unchanged. The two embedded implementations therefore delivered the same local inflows to the precision shown in Table~\ref{tab:owp-parity}. These comparisons end at the input to channel routing.

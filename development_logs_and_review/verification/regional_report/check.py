@@ -242,7 +242,25 @@ def document():
         .strip()
         .split("\f")
     )
-    assert len(pages) == len(titles)
+    assert len(pages) > len(titles) == 55
+    assert all("\ufffd" not in page and "\u2014" not in page for page in pages)
+    front = " ".join(" ".join(pages[: -len(titles)]).split())
+    for key in (
+        "970,368",
+        "593,267 of 593,294",
+        "Twelve of 20 withheld gauges",
+        "NextGen runs the selected LSTM",
+    ):
+        assert key in front, key
+    destinations = check_output(
+        ["pdfinfo", "-dests", str(REPORT.with_suffix(".pdf"))]
+    ).decode()
+    for i in range(1, len(titles) + 1):
+        number = len(pages) - len(titles) + i
+        assert re.search(
+            rf'^ *{number} +\[.*"diagnostic{i}\.2"', destinations, re.MULTILINE
+        ), i
+    pages = pages[-len(titles) :]
     guide = re.findall(r"^\| (\d+)–(\d+) \|", raw, flags=re.MULTILINE)
     assert [k for lo, hi in guide for k in range(int(lo), int(hi) + 1)] == list(
         range(3, len(pages) + 1)
@@ -253,7 +271,7 @@ def document():
     print(
         "Verified",
         len(pages),
-        "PDF sections and",
+        "appendix pages and",
         len(targets),
         "linked Markdown files.",
     )

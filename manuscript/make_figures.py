@@ -484,7 +484,70 @@ def flow_coverage():
     save(fig, "flow_coverage")
 
 
+def overlap():
+    """Illustrate two consecutive 168 h windows and a 336 h context."""
+    fig, ax = plt.subplots(figsize=(6.58, 1.25))
+    fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+    ax.set(xlim=(-475, 375), ylim=(-0.14, 2.50))
+    ax.axis("off")
+    for tick in range(-336, 337, 168):
+        ax.plot([tick, tick], [0.1, 1.79], lw=0.65, color="#c3d4db", zorder=0)
+        ax.text(
+            tick,
+            2.05,
+            f"{tick:+d} h" if tick else "0 h",
+            ha="center",
+            fontsize=8,
+            color=GRAY,
+        )
+    for row, y in enumerate((1.38, 0.41)):
+        left = -336 + 168 * row
+        ax.text(-465, y, f"Update {row + 1}", weight="bold", va="center", fontsize=8.5)
+        for x, length, fill, color, label in (
+            (left, 336, "#d9eeed", NAVY, "336 h of history"),
+            (left + 336, 168, TEAL, "white", "Scored hours"),
+        ):
+            ax.barh(y, length, left=x, height=0.54, color=fill, linewidth=0, zorder=1)
+            ax.text(
+                x + length / 2,
+                y,
+                label,
+                ha="center",
+                va="center",
+                color=color,
+                fontsize=8.25,
+            )
+    ax.annotate(
+        "",
+        xy=(-168, 0.65),
+        xytext=(-168, 1.13),
+        arrowprops={
+            "arrowstyle": "-|>",
+            "color": GOLD,
+            "lw": 1.35,
+            "shrinkA": 0,
+            "shrinkB": 0,
+        },
+    )
+    ax.text(
+        -152,
+        0.89,
+        "Carry hidden and cell states",
+        va="center",
+        fontsize=7.7,
+        color="#93430f",
+    )
+    fig.savefig(FIG / "overlap.pdf", metadata={"CreationDate": None, "ModDate": None})
+    plt.close(fig)
+
+
 def main():
+    import plot_ngiab
+    import plot_transfer
+
+    overlap()
+    plot_ngiab.main()
+    plot_transfer.plot(plot_transfer.load(refresh=False, check=False))
     flow_coverage()
     periods()
     precision()
