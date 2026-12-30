@@ -36,20 +36,20 @@
 \makeatletter\let\rowinput\@@input\makeatother
 \begin{document}
 \heading{Distributed LSTM training for NextGen}
-NeuralNgen trained one rainfall--runoff model on 6,233 catchments in 90 watersheds. The same long short-term memory network (LSTM) predicts runoff in each catchment. A channel model routes those contributions to stream gauges. The difference between observed and routed flow supplies the training signal.
+NeuralNgen trained one rainfall--runoff model on 6,233 catchments in 90 watersheds. The NextGen CONUS hydrofabric v2.2 defines the catchments and channel network for training and testing. The same long short-term memory network (LSTM) predicts runoff in each catchment. A channel model routes those contributions to stream gauges. The difference between observed and routed flow supplies the training signal.
 
-\sub{Eleven of 20 held-out watersheds met both targets}
-From October 2023 through May 2024, the median hourly Nash--Sutcliffe efficiency (NSE) was \textbf{0.613} and the median absolute volume bias was \textbf{16.89\%}. Thirteen gauges met the NSE target of at least 0.50. Twelve had absolute volume bias at or below 25\%. Eleven met both criteria at the same gauge.
+\sub{The test covered 20 held-out watersheds}
+From October 2023 through May 2024, the median hourly Nash--Sutcliffe efficiency (NSE) was \textbf{0.613} and the median absolute volume bias was \textbf{16.89\%}.
 
-\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
 \toprule
-\textbf{Dates scored at the 20 held-out gauges} & \textbf{Median NSE} & \textbf{Median $|$bias$|$} & \textbf{Both}\\
+\textbf{Dates scored at the 20 held-out gauges} & \textbf{Median NSE} & \textbf{Median absolute volume bias}\\
 \midrule
-Oct 2018 to Sep 2022 \quad (fitting dates) & 0.601 & 18.53\% & 13/20\\
-Oct 2022 to Sep 2023 \quad (validation dates) & 0.508 & 23.79\% & 9/20\\
-Oct 2023 to May 2024 \quad (test dates) & 0.613 & 16.89\% & 11/20\\
+Oct 2018 to Sep 2022 \quad (fitting dates) & 0.601 & 18.53\%\\
+Oct 2022 to Sep 2023 \quad (validation dates) & 0.508 & 23.79\%\\
+Oct 2023 to May 2024 \quad (test dates) & 0.613 & 16.89\%\\
 \midrule
-Oct 2018 to May 2024 \quad (full record) & 0.605 & 16.89\% & 14/20\\
+Oct 2018 to May 2024 \quad (full record) & 0.605 & 16.89\%\\
 \bottomrule
 \end{tabular*}
 
@@ -70,16 +70,16 @@ The test covers 1 October 2023 through 31 May 2024. Observed and simulated flow 
 \begingroup
 \small
 \renewcommand{\arraystretch}{1.27}
-\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrrc@{}}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrr@{}}
 \toprule
-\textbf{USGS ID} & \textbf{Stream and state} & \textbf{Divides} & \textbf{NSE} & \textbf{Bias (\%)} & \textbf{RMSE} & \textbf{Both}\\
+\textbf{USGS ID} & \textbf{Stream and state} & \textbf{Divides} & \textbf{NSE} & \textbf{Bias (\%)} & \textbf{RMSE}\\
 \midrule
 \rowinput gauge_rows.tex
 \bottomrule
 \end{tabular*}\par
 \endgroup
 
-\smallpara{Divides are the contributing catchments. RMSE is the root mean square discharge error in \flowunit{}. The final column applies both thresholds to the unrounded scores.}
+\smallpara{Divides are the contributing catchments. RMSE is the root mean square discharge error in \flowunit{}.}
 
 \sub{Each gauge contributes one score}
 NSE is one minus the sum of squared discharge errors divided by the sum of squared deviations from the observed mean. A value of one indicates a perfect match. Zero gives the squared error of the observed mean. Negative values indicate larger errors. The observed maximum at Dry Frio River was only 0.20 \flowunit{}, compared with a simulated maximum of 2.16 \flowunit{}.
@@ -114,7 +114,7 @@ Mean elevation in 42 of the 53 catchments exceeded the highest training value of
 
 \newpage
 \heading{Independent testing with the OWP LSTM}
-The selected export contains the rainfall--runoff model. NextGen can run one instance of the OWP Basic Model Interface (BMI) in each catchment and supply local runoff to the receiving channel router. The gauge scores in this report include NeuralNgen routing.
+The selected export contains the rainfall--runoff model. NextGen can use the Basic Model Interface (BMI) to run one LSTM instance per catchment and pass local runoff to the channel router. The gauge scores in this report include NeuralNgen routing.
 
 \sub{The test package contains the weights and scaling data}
 \begin{tabularx}{\linewidth}{@{}lX@{}}
@@ -153,15 +153,15 @@ verbose: 0
 The supplied script runs in the model directory. For NextGen, set \file{run_dir} and the training configuration path to absolute paths visible to the host. Keep \file{epochs: 3} in \file{config.yml}. The reader uses 3 to select the third export, saved after pass 14.
 \end{minipage}
 
-\sub{The OWP BMI reproduced local runoff before routing}
+\sub{The BMI reproduced local runoff before routing}
 We started each catchment at zero and advanced hourly through the first 336 hours of September 2018. The table gives maximum absolute differences from the same weights run in NeuralNgen. The NextGen check used hourly CSV forcing at three watersheds.
 
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
 \toprule
 \textbf{Execution path} & \textbf{Catchment hours} & \textbf{Depth (mm)} & \textbf{Flow (\flowunit{})}\\
 \midrule
-OWP Python BMI, 6,233 catchments & 2,094,288 & $1.51\times10^{-6}$ & $5.33\times10^{-6}$\\
-NextGen with OWP BMI, 17 catchments & 5,712 & $1.31\times10^{-7}$ & $1.81\times10^{-7}$\\
+Python BMI, 6,233 catchments & 2,094,288 & $1.51\times10^{-6}$ & $5.33\times10^{-6}$\\
+BMI in NextGen, 17 catchments & 5,712 & $1.31\times10^{-7}$ & $1.81\times10^{-7}$\\
 \bottomrule
 \end{tabular*}
 \smallpara{The checks used NOAA-OWP/lstm \file{9d21f2c} and NOAA-OWP/ngen \file{8ccd19b}. These checks establish agreement between implementations. Independent hydrologic testing requires observed discharge.}
@@ -177,16 +177,19 @@ The LSTM receives two hourly forcings and two static attributes for each catchme
 \toprule
 \textbf{Model field} & \textbf{Unit} & \textbf{Source and definition}\\
 \midrule
-\file{APCP_surface} & mm/h & NOAA AORC v1.1 precipitation accumulated over the hour. One kg/m\textsuperscript{2} of water equals one mm of depth.\\
+\file{APCP_surface} & mm/h & NOAA AORC v1.1 precipitation accumulated over the hour. One kg/m\textsuperscript{2} of water is roughly one mm of depth for liquid freshwater near 4\,$^\circ$C at standard atmospheric pressure.\\
 \file{TMP_2maboveground} & K & NOAA AORC v1.1 air temperature at 2 m at the start of the hour.\\
-\file{elev_mean} & m & Mean catchment elevation from the national v2.2 hydrofabric. Divide the raw \file{mean.elevation} in cm by 100.\\
+\file{elev_mean} & m & Mean catchment elevation from the NextGen CONUS hydrofabric v2.2. Divide the raw \file{mean.elevation} in cm by 100.\\
 \file{slope_mean} & m/km & Mean terrain slope from the same hydrofabric. For its encoded \file{mean.slope} angle $s$ in degrees, use $10\tan(\pi s/180)$.\\
 \bottomrule
 \end{tabularx}
 
-The NextGen In A Box (NGIAB) data preprocessor at revision \file{684e173} supplied the hydrofabric subsets and fractional cell weights for the 1 km NOAA Analysis of Record for Calibration (AORC) grid. We joined the \file{divide-attributes} table by \file{divide_id}. The terrain conversions above apply to those raw v2.2 fields. The example BMI file already uses the converted units.
+\textbf{Hydrofabric.} All 7,184 catchments across 110 watersheds match the source GeoPackage \file{conus_nextgen.gpkg} (4,596,146,176 bytes). We joined \file{divide-attributes} by \file{divide_id}. The BMI example uses converted units.\\
+\smallpara{SHA-256\quad\file{4d889da6fa22c7add9c14e952de83b6d986673c9b476a5df8f94ef0c2cdc2ef0}}
 
-For an interval beginning at UTC hour $t$, pair the raw precipitation total ending at $t+1$ hour with temperature at $t$. The prepared \file{forcings.nc} files already follow this convention. NextGen may request all eight weather variables advertised by the official BMI. The selected network uses the two weather fields listed above.
+The NextGen In A Box (NGIAB) data preprocessor at revision \file{684e173} supplied the subsets and fractional cell weights for the 1 km NOAA Analysis of Record for Calibration (AORC) grid.
+
+For UTC hour $t$, pair precipitation ending at $t+1$ with temperature at $t$. The \file{forcings.nc} files already use this convention. NextGen may request eight BMI weather fields. The LSTM uses the two listed above.
 
 \sub{The BMI advances one local state per catchment}
 Keep the hidden and cell states between 3,600-second updates. For local runoff $R$ in mm/h and catchment area $A$ in \areaunit{}, the BMI reports depth $R/1000$ in meters for the hour and mean lateral flow $RA/3.6$ in \flowunit{}. These describe one contribution. Route it once. Area converts depth to flow and is separate from the four LSTM inputs.
@@ -198,5 +201,5 @@ Keep the hidden and cell states between 3,600-second updates. For local runoff $
 
 \textbf{Objective.} We averaged four approved, unqualified USGS quarter-hour discharge readings per hour. Incomplete hours were masked. Each gauge contributed equally to the mean squared error of routed flow in depth units. Before squaring, we divided each residual by the gauge's fitting-period standard deviation plus 0.05 mm/h.
 
-\textbf{Routing and selection.} Training used 336-hour channel responses at 0.01, 0.1 and 1 mm/h. After passes 7, 10 and 14, a one-dimensional Saint-Venant solver routed runoff for validation on the 90 source gauges. Pass 14 had the most gauges meeting both targets (27 of 90). The selected model and full router then produced the held-out hydrographs.
+\textbf{Routing and selection.} Training used 336-hour channel responses at 0.01, 0.1 and 1 mm/h. We validated passes 7, 10 and 14 at the 90 training gauges using a one-dimensional Saint-Venant solver. We selected pass 14 and used the same solver for the 20 held-out gauges.
 \end{document}

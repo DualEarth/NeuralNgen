@@ -48,7 +48,7 @@ def gauge_rows():
             stream.write(
                 rf"{gauge} & {NAMES[gauge]} & {sites.at[gauge, 'divides']} & "
                 rf"\({score.nse:.3f}\) & \({score.volume_bias_pct:+.1f}\) & "
-                rf"{score.rmse_m3s:.2f} & {'Yes' if score.passed else 'No'}\\" + "\n"
+                rf"{score.rmse_m3s:.2f}\\" + "\n"
             )
 
 
@@ -66,8 +66,8 @@ def transfer_results():
         max_abs_depth_mm=("max_abs_depth_mm", "max"),
         max_abs_flow_m3s=("max_abs_flow_m3s", "max"),
     )
-    groups["bmi"] = "OWP"
-    owp["bmi"] = "OWP in NextGen"
+    groups["bmi"] = "Python BMI"
+    owp["bmi"] = "BMI in NextGen"
     result = pd.concat([groups, owp], ignore_index=True)
     result.to_csv(DATA / "interface_checks.csv", index=False)
     print(

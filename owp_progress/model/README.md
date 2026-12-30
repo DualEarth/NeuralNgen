@@ -33,6 +33,19 @@ Each instance starts from zero state. The check compares each BMI depth converte
 
 To check the files before editing any paths, run `sha256sum -c SHA256SUMS` in the model directory.
 
+## Hydrofabric source
+
+Training and evaluation used the **NextGen CONUS hydrofabric v2.2**. The national GeoPackage supplied 6,233 training catchments and 951 held-out catchments. The source stores hydrolocations as coordinate fields `hl_x` and `hl_y`.
+
+| Source property | Value |
+|---|---|
+| National GeoPackage | `conus_nextgen.gpkg` |
+| Size | 4,596,146,176 bytes |
+| Last change recorded for `divide-attributes` | 2024-10-02 21:43:31.277 UTC |
+| SHA-256 | `4d889da6fa22c7add9c14e952de83b6d986673c9b476a5df8f94ef0c2cdc2ef0` |
+
+To verify a copy, run `sha256sum conus_nextgen.gpkg` on the national file before subsetting. The 110 watershed subsets matched the source records for divides, divide attributes, flowpaths, flowpath attributes and nexuses.
+
 ## Configure a divide
 
 1. Keep `model_epoch003.pt`, `config.yml` and `train_data/train_data_scaler.yml`

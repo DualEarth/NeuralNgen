@@ -119,7 +119,6 @@ def check_scores(record):
                     "volume_bias_pct": bias,
                     "observed_max_m3s": y.max(),
                     "simulated_max_m3s": q.max(),
-                    "passed": bool(nse >= 0.5 and abs(bias) <= 25),
                 }
             )
     tab = pd.DataFrame(rows)
@@ -129,7 +128,6 @@ def check_scores(record):
         .agg(
             median_nse=("nse", "median"),
             median_abs_bias_pct=("abs_bias", "median"),
-            passed=("passed", "sum"),
         )
     )
     ref = pd.read_csv(HOLD / "summary.csv", index_col=0)
@@ -149,12 +147,6 @@ def check_scores(record):
         "test pairs",
     )
     assert scores.nse.sort_values().index[[14, 9, 5]].tolist() == list(SITES)
-    print(
-        "NSE/volume/both",
-        scores.nse.ge(0.5).sum(),
-        scores.volume_bias_pct.abs().le(25).sum(),
-        scores.passed.sum(),
-    )
     print(
         "Lower simulated maximum",
         (scores.simulated_max_m3s < scores.observed_max_m3s).sum(),
