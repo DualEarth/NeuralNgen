@@ -8,13 +8,15 @@ The [OWP technical report](development_logs_and_review/regional_training_report.
 
 The [completed NGIAB run](development_logs_and_review/verification/ngiab_result/README.md) selected pass 14 using only the 60 source gauges. In every pass all 2,888 training divides had a detectable gradient at positive runoff in at least one window with observed discharge. Across 20 withheld watersheds from October 2023 through May 2024, median hourly NSE was 0.605 and median absolute volume bias was 17.0%. Twelve gauges met both criteria. Eleven of the 12 had simulated maxima below the observed maxima.
 
-The [NGIAB regional run](docs/distributed.md#train-the-60-ngiab-watersheds) fits a new persistent LSTM on 2,888 catchments in 60 watersheds using local hourly weather. The selected export is evaluated on the 20 reserved watersheds after fitting. On the GB10, launch or resume with
+The [expanded NGIAB run](docs/distributed.md#train-the-90-ngiab-watersheds) fits a fresh persistent LSTM on 6,233 catchments. The original 60 training watersheds and all 30 additions contribute to training. The same 20 watersheds remain held out for evaluation after model selection. On the GB10, launch or resume the expanded run with
 
 ```sh
 cd ~/NeuralNgen
-tmux new-session -d -s ngiab-v1 -c "$PWD" 'bash scripts/run_ngiab_regional.sh'
-tail -F runs/ngiab_regional_v1.log
+tmux new-session -d -s ngiab-v2 -c "$PWD" 'bash scripts/run_ngiab_expanded.sh'
+tail -F runs/ngiab_regional_v2.log
 ```
+
+The [original 60-watershed workflow](docs/distributed.md#train-the-60-ngiab-watersheds) keeps its own split, checkpoints and results under `runs/ngiab_regional_v1/`.
 
 The [persistent regional workflow](docs/distributed.md#launch-the-persistent-owp-regional-run-v11) trains on ten years of hourly data with a separate hydraulic response per divide. The [CAMELS appendix](development_logs_and_review/regional_training_report.md) and [scorebook](development_logs_and_review/regional_scorebook.xlsx) document the earlier station and timing experiments.
 
@@ -36,11 +38,12 @@ The [development journal](development_logs_and_review/distributed.md) records nu
 
 ### Workstation data
 
-The GB10 stores NextGen data in `/data/ngen`. As of **2026-12-28 02:34 UTC**, that directory occupies **48.87 GiB** across 163 published watershed cases, the national hydrofabric and the source caches. The separate CAMELS hourly archive occupies 89.78 GiB. Together they occupy **138.66 GiB**.
+The GB10 stores NextGen data in `/data/ngen`. As of **2026-12-29 05:55 UTC**, that directory occupies **69.16 GiB** across 193 published watershed cases, the national hydrofabric and the source caches. The separate CAMELS hourly archive occupies 89.78 GiB. Together they occupy **158.94 GiB**.
 
 | Directory under `/data/ngen` | Published cases | Allocated GiB | Contents |
 |---|---:|---:|---|
-| `regional/` | 80 | 39.5484 | Additional NGIAB watersheds and shared AORC cache |
+| `regional/` | 80 | 39.5484 | Original regional study and shared AORC cache |
+| `regional_additional/` | 30 | 20.2831 | Unassigned CAMELS watersheds prepared with NGIAB |
 | `hydrofabric/` | 0 | 4.7231 | National v2.2 GeoPackage and VPU Parquet files |
 | `coastal/` | 14 | 3.5253 | California expansion and shared AORC cache |
 | `arroyo_seco/` | 1 | 0.7215 | Arroyo Seco near Pasadena |
@@ -48,7 +51,9 @@ The GB10 stores NextGen data in `/data/ngen`. As of **2026-12-28 02:34 UTC**, th
 | `owp_snow/` | 67 | 0.0039 | OWP networks and terrain linked to external CAMELS data |
 | `ngiab/` | 0 | <0.0001 | Preprocessor cache and national fabric link |
 
-The [regional registry](configs/ngiab_regional/stations.csv) assigns 60 watersheds to training and 20 to the reserve, with 3,839 contributing catchments across 24 states. All 80 new watersheds passed collection checks. The [verified inventory](development_logs_and_review/verification/ngiab_regional/inventory.csv) records discharge coverage and network geometry.
+The [regional registry](configs/ngiab_regional/stations.csv) assigns 60 watersheds to training and 20 to the reserve, with 3,839 contributing catchments across 24 states. All 80 watersheds passed collection checks. The [verified inventory](development_logs_and_review/verification/ngiab_regional/inventory.csv) records discharge coverage and network geometry.
+
+The [additional collection](development_logs_and_review/verification/ngiab_additional/README.md) contains 30 more CAMELS watersheds with 3,345 contributing catchments. The [expanded split](configs/ngiab_regional_v2/split.json) assigns all 30 to training while the collection manifest retains its original labels. The two regional collections cover 110 watersheds and 7,184 catchments.
 
 The [data guide](docs/distributed.md#workstation-data-directory) describes case files, locations, shared archives and storage by file type. Run `python scripts/ngen_inventory.py` to measure current usage. Case counts use published `case.json` files. Cached and staged files count toward storage. The [two-basin guide](docs/distributed.md#train-carmel-and-arroyo-seco-together) uses `/data/ngen/carmel/inputs/case.json` and the Arroyo Seco case. Training outputs stay under `runs/`.
 

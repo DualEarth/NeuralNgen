@@ -48,25 +48,26 @@ Use `/data/ngen` for NextGen datasets on the GB10. Give each watershed its own d
 | `/data/ngen/arroyo_seco/inputs/case.json` | Arroyo Seco near Pasadena, USGS 11098000 |
 | `/data/ngen/coastal/<gauge>/inputs/case.json` | Additional California watersheds with a shared weather cache in `coastal/aorc/` |
 | `/data/ngen/owp_snow/<gauge>/case.json` | CAMELS benchmark with local network and terrain files and references to external weather and discharge |
-| `/data/ngen/regional/<gauge>/inputs/case.json` | Additional NGIAB watersheds with spatially varying hourly AORC |
+| `/data/ngen/regional/<gauge>/inputs/case.json` | Original 60 training and 20 reserve watersheds |
+| `/data/ngen/regional_additional/<gauge>/inputs/case.json` | 30 additional CAMELS watersheds with spatially varying hourly AORC |
 | `/data/ngen/ngiab/hydrofabric/` | Standalone NGIAB download and graph cache |
 
 The local NGIAB preprocessor reads `/data/ngen` from `~/.ngiab/preprocessor` for named subsets. Its cache at `~/.ngiab/hydrofabric` links to the separate NGIAB cache above. The cached v2.2 GeoPackage initially links to the national file. NGIAB can replace its own link during a download. Check the selected version before comparing results. The Carmel preparation script reads the national file directly. Old paths under `runs/carmel` and `/data/hydrofabric` remain available through links. The shared CAMELS and HydroSHEDS source collections stay at their existing paths.
 
 ### Allocated storage on the GB10
 
-Snapshot at **2026-12-28 02:34 UTC**. The [directory inventory](../development_logs_and_review/verification/ngiab_regional/storage.csv) and [regional station inventory](../development_logs_and_review/verification/ngiab_regional/regional_storage.csv) report allocated bytes. The subtotal for the regional collection is part of the NextGen total.
+The [directory inventory](../development_logs_and_review/verification/ngiab_additional/storage.csv) records allocated bytes on 2026-12-29 at 05:55 UTC. Both regional columns contribute to the NextGen total. The two regional collections share 13.84 GiB of AORC files through hard links. The inventory counts those files once under `regional/`.
 
-| File group | All of `/data/ngen` (GiB) | `regional/` subset (GiB) |
-|---|---:|---:|
-| Hydrofabric, subsets, terrain and network files | 4.7679 | 0.0349 |
-| Shared and individual NOAA AORC caches | 39.9851 | 35.9422 |
-| Weather series for each divide, including original and aligned files | 3.1370 | 2.8376 |
-| USGS downloads, hourly observations and metadata | 0.9824 | 0.7327 |
-| Case definitions, summaries and remaining directory blocks | 0.0018 | 0.0010 |
-| **Total** | **48.87** | **39.55** |
+| File group | All of `/data/ngen` (GiB) | `regional/` (GiB) | `regional_additional/` (GiB) |
+|---|---:|---:|---:|
+| Hydrofabric, subsets, terrain and network files | 4.7902 | 0.0349 | 0.0224 |
+| Shared and individual NOAA AORC caches | 57.6767 | 35.9422 | 17.6915 |
+| Weather series for each divide, including original and aligned files | 5.4117 | 2.8376 | 2.2747 |
+| USGS downloads, hourly observations and metadata | 1.2763 | 0.7327 | 0.2940 |
+| Case definitions, summaries and remaining directory blocks | 0.0023 | 0.0010 | 0.0005 |
+| **Total** | **69.16** | **39.55** | **20.28** |
 
-The initial `/data/ngen` tree occupied 10,013,462,528 bytes (9.33 GiB). The regional collection adds 39.55 GiB. The volume hosting `/data` and the home directory had 343.15 GiB available at the snapshot. Screened sites can retain cached files even when they lack a published case.
+The volume hosting `/data` and the home directory had 311.87 GiB available at the snapshot. The [earlier inventory](../development_logs_and_review/verification/ngiab_regional/storage.csv) and [station breakdown](../development_logs_and_review/verification/ngiab_regional/regional_storage.csv) describe the original regional collection.
 
 | Other location | Allocated GiB | Scope |
 |---|---:|---|
@@ -74,9 +75,9 @@ The initial `/data/ngen` tree occupied 10,013,462,528 bytes (9.33 GiB). The regi
 | `/data/CAMELS_US/15min` | 30.34 | Preliminary coverage screening |
 | `/data/CAMELS_US` | 122.47 | Parent of both rows above, including attributes and basin lists |
 | `/data/hydrosheds` | 273.93 | Separate source archive. This collection uses v2.2 hydrofabric terrain |
-| `~/NeuralNgen/runs` | 12.66 | Model outputs, logs, scratch data and preparation environments |
+| `~/NeuralNgen/runs` | 13.64 | Model outputs, logs, scratch data and preparation environments |
 
-The two default inventory roots, `/data/ngen` and `/data/CAMELS_US/hourly`, total **138.66 GiB**. Counting the complete CAMELS tree once instead gives **171.34 GiB**. Adding HydroSHEDS brings the three data trees to **445.27 GiB**. Training outputs are separate from these figures.
+The two default inventory roots, `/data/ngen` and `/data/CAMELS_US/hourly`, total **158.94 GiB**. Counting the complete CAMELS tree once instead gives **191.63 GiB**. Adding HydroSHEDS brings the three data trees to **465.56 GiB**. Training outputs are separate from these figures.
 
 The [inventory script](../scripts/ngen_inventory.py) sums allocated 512-byte blocks, including directories. It counts hard links once, skips symbolic link targets and reports GiB as bytes divided by 2³⁰. A dot denotes root-level files and directory blocks. Totals include cached data and staging directories. A case count includes published case files only. One case can contain several gauges. For an exact comparison with `du`, measure between writes.
 
@@ -90,7 +91,7 @@ df -h /data
 
 ### Each NGIAB case represents one upstream network
 
-The [station registry](../configs/ngiab_regional/stations.csv) fixes the outlet and role of each additional watershed. Read the eight-digit USGS identifiers as text. The [selection ledger](../development_logs_and_review/verification/ngiab_regional/selection.md) accounts for all 507 candidates, including sites screened out before retrieval. The reserve gauges stay separate from fitting, scaling, checkpoint selection and method development. The [collection audit](../development_logs_and_review/verification/ngiab_regional/README.md) reports discharge coverage by period and includes commands to reproduce the weather and streamflow checks.
+The [station registry](../configs/ngiab_regional/stations.csv) fixes the outlet and role of each of the original 80 regional watersheds. Read the eight-digit USGS identifiers as text. The [selection ledger](../development_logs_and_review/verification/ngiab_regional/selection.md) accounts for all 507 candidates, including sites screened out before retrieval. The reserve gauges stay separate from fitting, scaling, checkpoint selection and method development. The [collection audit](../development_logs_and_review/verification/ngiab_regional/README.md) reports discharge coverage by period and includes commands to reproduce the weather and streamflow checks.
 
 | Under `/data/ngen/regional/` | Contents |
 |---|---|
@@ -136,6 +137,42 @@ The [collector](../scripts/prepare_regional_ngiab.py) reuses the raw cache and s
 ```sh
 "$PREP" scripts/prepare_regional_ngiab.py verify
 ```
+
+### The 30 additional CAMELS watersheds have a separate registry
+
+The [additional registry](../configs/ngiab_additional/stations.csv) covers 3,345 divides in 17 states. It uses the same weather variables, terrain fields, UTC periods and discharge checks. All 30 cases appear under `unassigned` in `/data/ngen/regional_additional/manifest.json`. The expanded run assigns all 30 to training in its own split. The original launcher continues to use the 60 training and 20 reserve watersheds.
+
+Five gauges use [explicit spatial mappings](../configs/ngiab_additional/spatial.csv). At each junction the selected upstream reach matches the CAMELS OWP drainage area and contains the station point in its terminal divide. The [collection report](../development_logs_and_review/verification/ngiab_additional/README.md) explains the checks and links the station tables. The same preparation environment supports an offline verification.
+
+```sh
+"$PREP" scripts/prepare_additional_ngiab.py verify
+"$PREP" development_logs_and_review/verification/ngiab_additional/audit.py
+```
+
+## Train the 90 NGIAB watersheds
+
+The [expanded split](../configs/ngiab_regional_v2/split.json) preserves the 60 original training IDs in order and appends all 30 gauges from the additional collection. The same 20 reserve IDs stay in their original order. The [launcher](../scripts/train_ngiab_expanded.py) checks the two registries and manifests, then creates `runs/ngiab_regional_v2.inputs/` with a combined station list, a manifest and links to the data under `/data/ngen`. The regional reader verifies network disjointness across all 110 watersheds before loading source time series.
+
+| Group | Watersheds | Contributing catchments |
+|---|---:|---:|
+| Original training group | 60 | 2,888 |
+| Additional training group | 30 | 3,345 |
+| **Training total** | **90** | **6,233** |
+| Spatial reserve | 20 | 951 |
+
+Start a detached session on the GB10 from any active Python environment.
+
+```sh
+cd ~/NeuralNgen
+tmux new-session -d -s ngiab-v2 -c "$PWD" 'bash scripts/run_ngiab_expanded.sh'
+tail -F runs/ngiab_regional_v2.log
+```
+
+The run initializes a fresh model and estimates its scalers from the expanded training set. The [regional training procedure](#train-the-60-ngiab-watersheds) uses 14 chronological passes with persistent LSTM state and routed residual loss. Each pass contains 209 windows. Validation on the 90 source gauges after passes 7, 10 and 14 determines the export for frozen scoring on the 20 reserve gauges. These gauges were also evaluated in the original experiment.
+
+The launcher uses CUDA for training and routing. To prepare only the channel responses, run `bash scripts/run_ngiab_expanded.sh --prepare` before fitting. This command writes `runs/ngiab_regional_v2.prepare.log` and `.prepare.status`. The training command reuses the saved responses and computes any that remain. A message reporting zero passes after preparation means that fitting starts at pass 1.
+
+Ctrl+C closes the log viewer. Check `cat runs/ngiab_regional_v2.status` for `running` or the exit code. After an interruption, repeat the launch command once the session ends. Keep `runs/ngiab_regional_v2.inputs/` and `runs/ngiab_regional_v2.split.json` beside `runs/ngiab_regional_v2/`. The run directory contains `passes.csv` after the first completed pass, `best.json` after model selection and `holdout/summary.csv` after scoring.
 
 ## Train the 60 NGIAB watersheds
 

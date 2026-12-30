@@ -1,0 +1,16 @@
+%YAML 1.1
+---
+dynamic_inputs:
+- APCP_surface
+- TMP_2maboveground
+epochs: 3
+head: regression
+hidden_size: 126
+model: cudalstm
+output_activation: linear
+run_dir: .
+static_attributes:
+- elev_mean
+- slope_mean
+target_variables:
+- QObs(mm/h)

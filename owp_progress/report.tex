@@ -1,0 +1,202 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,graphicx,booktabs,tabularx,fancyhdr,microtype}
+\usepackage[letterpaper,left=.74in,right=.74in,top=.86in,bottom=.82in,headheight=14pt,headsep=16pt,footskip=28pt]{geometry}
+\usepackage[hidelinks,pdfauthor={NeuralNgen},pdftitle={Distributed LSTM training for NextGen},pdfsubject={Progress report for the NOAA Office of Water Prediction}]{hyperref}
+\renewcommand{\familydefault}{\sfdefault}
+\renewcommand{\arraystretch}{1.18}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\tabcolsep}{4pt}
+\setlength{\emergencystretch}{1em}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small NeuralNgen \quad Progress report}
+\fancyhead[R]{\small Prepared for the NOAA Office of Water Prediction}
+\fancyfoot[L]{\small 29 December 2026}
+\fancyfoot[R]{\small\thepage\ of 7}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+\raggedbottom
+\newcommand{\heading}[1]{\pdfbookmark[1]{#1}{p\thepage}{\fontsize{19}{22}\selectfont\bfseries #1\par}\vspace{2pt}}
+\newcommand{\sub}[1]{\par\addvspace{10pt}{\fontsize{13}{15.5}\selectfont\bfseries #1\par}\nobreak}
+\newcommand{\smallpara}[1]{{\small #1\par}}
+\newcommand{\file}[1]{{\ttfamily\small\detokenize{#1}}}
+\newcommand{\flowunit}{m\textsuperscript{3}/s}
+\newcommand{\areaunit}{km\textsuperscript{2}}
+\newcommand{\plot}[1]{\par\noindent\includegraphics[width=\linewidth]{#1.pdf}\par}
+\newcommand{\site}[8]{%
+\newpage\heading{#1}
+\smallpara{USGS #2 \hfill #3 catchments \hfill #4 \areaunit{} mapped area \hfill #5\% hourly coverage}
+\vspace{1pt}
+\noindent\textbf{NSE #6} \hfill \textbf{Volume bias #7\%} \hfill \textbf{RMSE #8 \flowunit{}}\par
+\plot{flow_#2}
+}
+\newcommand{\maps}[1]{\par\vspace{3pt}\plot{maps_#1}}
+\makeatletter\let\rowinput\@@input\makeatother
+\begin{document}
+\heading{Distributed LSTM training for NextGen}
+NeuralNgen trained one rainfall--runoff model on 6,233 catchments in 90 watersheds. The same long short-term memory network (LSTM) predicts runoff in each catchment. A channel model routes those contributions to stream gauges. The difference between observed and routed flow supplies the training signal.
+
+\sub{Eleven of 20 held-out watersheds met both targets}
+From October 2023 through May 2024, the median hourly Nash--Sutcliffe efficiency (NSE) was \textbf{0.613} and the median absolute volume bias was \textbf{16.89\%}. Thirteen gauges met the NSE target of at least 0.50. Twelve had absolute volume bias at or below 25\%. Eleven met both criteria at the same gauge.
+
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+\textbf{Dates scored at the 20 held-out gauges} & \textbf{Median NSE} & \textbf{Median $|$bias$|$} & \textbf{Both}\\
+\midrule
+Oct 2018 to Sep 2022 \quad (fitting dates) & 0.601 & 18.53\% & 13/20\\
+Oct 2022 to Sep 2023 \quad (validation dates) & 0.508 & 23.79\% & 9/20\\
+Oct 2023 to May 2024 \quad (test dates) & 0.613 & 16.89\% & 11/20\\
+\midrule
+Oct 2018 to May 2024 \quad (full record) & 0.605 & 16.89\% & 14/20\\
+\bottomrule
+\end{tabular*}
+
+\smallpara{All 20 watersheds stayed outside fitting, scaling and checkpoint selection. The test dates also follow the training and validation periods. The same 20 gauges were used in an earlier regional evaluation.}
+
+\sub{Simulated maxima fell below observed maxima at 16 gauges}
+\plot{maxima}
+\smallpara{Each point pairs the highest observed and simulated flows at one gauge over hours with observations. The two maxima can occur at different hours. Both axes use logarithmic scales. Points below the dashed line have smaller simulated maxima.}
+
+The median ratio of simulated to observed maximum flow was 0.58. At the Hoh River gauge, total volume bias was only $+4.4\%$, yet the model simulated about half of the observed maximum. Pages 3 to 5 show the hourly records.
+
+\textbf{Scope of the evidence.} Each gauge measures the combined upstream response. The catchment maps show modeled runoff before routing. The gauge scores alone cannot establish how accurately the model partitions runoff among catchments.
+
+\newpage
+\heading{Test scores for the 20 held-out watersheds}
+The test covers 1 October 2023 through 31 May 2024. Observed and simulated flow were available together for 115,129 of 117,120 gauge hours (98.3\%). Each row uses the available pairs at that gauge. The table is ordered by hourly NSE.
+
+\begingroup
+\small
+\renewcommand{\arraystretch}{1.27}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrrc@{}}
+\toprule
+\textbf{USGS ID} & \textbf{Stream and state} & \textbf{Divides} & \textbf{NSE} & \textbf{Bias (\%)} & \textbf{RMSE} & \textbf{Both}\\
+\midrule
+\rowinput gauge_rows.tex
+\bottomrule
+\end{tabular*}\par
+\endgroup
+
+\smallpara{Divides are the contributing catchments. RMSE is the root mean square discharge error in \flowunit{}. The final column applies both thresholds to the unrounded scores.}
+
+\sub{Each gauge contributes one score}
+NSE is one minus the sum of squared discharge errors divided by the sum of squared deviations from the observed mean. A value of one indicates a perfect match. Zero gives the squared error of the observed mean. Negative values indicate larger errors. The observed maximum at Dry Frio River was only 0.20 \flowunit{}, compared with a simulated maximum of 2.16 \flowunit{}.
+
+Signed volume bias is 100 times the difference between simulated and observed totals divided by the observed total. Positive values indicate excess volume. We take the absolute value at each gauge before computing the median absolute bias.
+
+\sub{Three examples span the test distribution}
+Pages 3 to 5 show watersheds near the upper quartile, median and lower quartile of test NSE. Each hydrograph uses hourly UTC values. Gaps in the USGS line indicate missing observations. The detail panel extends five days on each side of the first occurrence of the observed maximum.
+
+For the maps, we carried each catchment state from September 2018, summed hourly precipitation and local runoff over the test period and weighted catchment depths by area for the watershed means.
+
+\site{Hoh River near Forks, Washington}{12041200}{85}{662.9}{99.9}{0.761}{$+4.4$}{32.43}
+The gauge recorded the maximum of 906 \flowunit{} at 12:00 and 14:00 UTC on 5 December 2023. Simulated flow peaked at 462 \flowunit{} at 16:00 UTC that day. Simulated test-period volume was 4.4\% above the observed volume.
+\maps{12041200}
+\smallpara{The triangle marks the USGS gauge. Boundaries separate local catchments. Elevation is the catchment mean. Precipitation and modeled local runoff are totals from October 2023 through May 2024. Each map has its own scale. Grid north is up.}
+
+The area-weighted mean precipitation was 3,158 mm and modeled local runoff was 2,395 mm. Modeled runoff ranged from 941 to 3,805 mm across the catchments.
+
+\site{Tye River near Lovingston, Virginia}{02027000}{34}{241.1}{100.0}{0.603}{$-50.2$}{3.77}
+The largest observed and simulated flows occurred in the same hour, 01:00 UTC on 10 January 2024. The observed flow was 134 \flowunit{} and the simulated flow was 63 \flowunit{}. Simulated volume over the full test period was about half of observed volume.
+\maps{02027000}
+\smallpara{The triangle marks the USGS gauge. Boundaries separate local catchments. Elevation is the catchment mean. Precipitation and modeled local runoff are totals from October 2023 through May 2024. Each map has its own scale. Grid north is up.}
+
+Area-weighted mean precipitation was 617 mm and modeled local runoff was 186 mm. Across the 34 catchments, precipitation ranged from 559 to 697 mm and local runoff ranged from 122 to 308 mm.
+
+\site{Bull Lake Creek above Bull Lake, Wyoming}{06224000}{53}{490.4}{99.7}{0.340}{$-45.9$}{2.76}
+The observed maximum was 20.1 \flowunit{} on 18 May 2024. The model simulated 5.1 \flowunit{} at that hour. The largest simulated flow was 7.9 \flowunit{} on 27 April. The test period ends on 31 May and excludes summer flows.
+\maps{06224000}
+\smallpara{The triangle marks the USGS gauge. Boundaries separate local catchments. Elevation is the catchment mean. Precipitation and modeled local runoff are totals from October 2023 through May 2024. Each map has its own scale. Grid north is up.}
+
+Mean elevation in 42 of the 53 catchments exceeded the highest training value of 2,932 m. The area-weighted precipitation total was 716 mm and the modeled runoff depth was 64 mm. These high catchments required the LSTM to predict beyond its training range.
+
+\newpage
+\heading{Independent testing with the OWP LSTM}
+The selected export contains the rainfall--runoff model. NextGen can run one instance of the OWP Basic Model Interface (BMI) in each catchment and supply local runoff to the receiving channel router. The gauge scores in this report include NeuralNgen routing.
+
+\sub{The test package contains the weights and scaling data}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{File under \file{model/}} & \textbf{Purpose}\\
+\midrule
+\file{model_epoch003.pt} & Selected PyTorch weights from training pass 14\\
+\file{config.yml} & Model dimensions, input order and export number\\
+\file{train_data/train_data_scaler.yml} & Input and output means and standard deviations\\
+\file{example_bmi.yml} & Example configuration for a single synthetic catchment\\
+\file{example_hoh.yml} and \file{hoh_hourly.csv.gz} & Real inputs and expected local outputs for one Hoh River catchment\\
+\file{check_bmi.py} and \file{transfer_check.csv} & Test script and two 336-hour synthetic sequences\\
+\bottomrule
+\end{tabularx}
+
+Use an environment with the NOAA-OWP LSTM Python package and its dependencies. From the extracted package root, run \file{python model/check_bmi.py}. Each example passes when the absolute errors in hourly depth and flow are within $10^{-5}$ mm and $10^{-5}$ \flowunit{}, respectively. File checksums are in \file{model/SHA256SUMS}.
+
+\sub{Each catchment receives its own BMI configuration}
+\begin{minipage}[t]{.42\linewidth}
+\small
+\begin{verbatim}
+basin_id: low
+area_sqkm: 3.6
+elev_mean: 150.0
+slope_mean: 12.0
+time_step: 1 hour
+initial_state: zero
+train_cfg_file:
+  - config.yml
+verbose: 0
+\end{verbatim}
+\end{minipage}\hfill
+\begin{minipage}[t]{.55\linewidth}
+\small Replace the example identifier, local area and terrain with values for the receiving catchment. Use one entry in \file{train_cfg_file} pointing to the exported \file{config.yml}.
+
+The supplied script runs in the model directory. For NextGen, set \file{run_dir} and the training configuration path to absolute paths visible to the host. Keep \file{epochs: 3} in \file{config.yml}. The reader uses 3 to select the third export, saved after pass 14.
+\end{minipage}
+
+\sub{The OWP BMI reproduced local runoff before routing}
+We started each catchment at zero and advanced hourly through the first 336 hours of September 2018. The table gives maximum absolute differences from the same weights run in NeuralNgen. The NextGen check used hourly CSV forcing at three watersheds.
+
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+\textbf{Execution path} & \textbf{Catchment hours} & \textbf{Depth (mm)} & \textbf{Flow (\flowunit{})}\\
+\midrule
+OWP Python BMI, 6,233 catchments & 2,094,288 & $1.51\times10^{-6}$ & $5.33\times10^{-6}$\\
+NextGen with OWP BMI, 17 catchments & 5,712 & $1.31\times10^{-7}$ & $1.81\times10^{-7}$\\
+\bottomrule
+\end{tabular*}
+\smallpara{The checks used NOAA-OWP/lstm \file{9d21f2c} and NOAA-OWP/ngen \file{8ccd19b}. These checks establish agreement between implementations. Independent hydrologic testing requires observed discharge.}
+
+\textbf{Hoh River example.} The package also includes the complete 50,400-hour forcing record for \file{cat-3050097}. The BMI reproduced its local runoff to within $1.15\times10^{-7}$ mm per hour. The stream gauge on page 3 measures the combined flow of 85 catchments.
+
+\newpage
+\heading{Model inputs and training procedure}
+The LSTM receives two hourly forcings and two static attributes for each catchment. Supply physical values in the units below. The OWP model applies the saved scaling constants.
+
+\sub{NGIAB prepares the weather and terrain fields}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+\toprule
+\textbf{Model field} & \textbf{Unit} & \textbf{Source and definition}\\
+\midrule
+\file{APCP_surface} & mm/h & NOAA AORC v1.1 precipitation accumulated over the hour. One kg/m\textsuperscript{2} of water equals one mm of depth.\\
+\file{TMP_2maboveground} & K & NOAA AORC v1.1 air temperature at 2 m at the start of the hour.\\
+\file{elev_mean} & m & Mean catchment elevation from the national v2.2 hydrofabric. Divide the raw \file{mean.elevation} in cm by 100.\\
+\file{slope_mean} & m/km & Mean terrain slope from the same hydrofabric. For its encoded \file{mean.slope} angle $s$ in degrees, use $10\tan(\pi s/180)$.\\
+\bottomrule
+\end{tabularx}
+
+The NextGen In A Box (NGIAB) data preprocessor at revision \file{684e173} supplied the hydrofabric subsets and fractional cell weights for the 1 km NOAA Analysis of Record for Calibration (AORC) grid. We joined the \file{divide-attributes} table by \file{divide_id}. The terrain conversions above apply to those raw v2.2 fields. The example BMI file already uses the converted units.
+
+For an interval beginning at UTC hour $t$, pair the raw precipitation total ending at $t+1$ hour with temperature at $t$. The prepared \file{forcings.nc} files already follow this convention. NextGen may request all eight weather variables advertised by the official BMI. The selected network uses the two weather fields listed above.
+
+\sub{The BMI advances one local state per catchment}
+Keep the hidden and cell states between 3,600-second updates. For local runoff $R$ in mm/h and catchment area $A$ in \areaunit{}, the BMI reports depth $R/1000$ in meters for the hour and mean lateral flow $RA/3.6$ in \flowunit{}. These describe one contribution. Route it once. Area converts depth to flow and is separate from the four LSTM inputs.
+
+\sub{Training uses the routed discharge residual at each gauge}
+\textbf{Network.} One shared LSTM with 126 hidden units and a linear output head predicts nonnegative runoff after rescaling and clipping. The run used seed 101, 10\% output dropout, Adam with a peak learning rate of 0.002 and cosine decay, and a gradient norm limit of 1.
+
+\textbf{State.} Each of 14 passes began in September 2018 with 720 hours of initialization. The state advanced continuously across 209 chronological updates from October 2018 through September 2022. Each update used 167 or 168 target hours and 336 hours of preceding context. Gradients stopped at the carried state boundary.
+
+\textbf{Objective.} We averaged four approved, unqualified USGS quarter-hour discharge readings per hour. Incomplete hours were masked. Each gauge contributed equally to the mean squared error of routed flow in depth units. Before squaring, we divided each residual by the gauge's fitting-period standard deviation plus 0.05 mm/h.
+
+\textbf{Routing and selection.} Training used 336-hour channel responses at 0.01, 0.1 and 1 mm/h. After passes 7, 10 and 14, a one-dimensional Saint-Venant solver routed runoff for validation on the 90 source gauges. Pass 14 had the most gauges meeting both targets (27 of 90). The selected model and full router then produced the held-out hydrographs.
+\end{document}

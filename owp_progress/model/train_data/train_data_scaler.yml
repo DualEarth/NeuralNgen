@@ -1,0 +1,42 @@
+%YAML 1.1
+---
+attribute_means:
+  elev_mean: 710.1303384993571
+  slope_mean: 125.34097070093483
+attribute_stds:
+  elev_mean: 638.0237362193396
+  slope_mean: 132.09030230596974
+xarray_feature_center:
+  attrs: {}
+  coords: {}
+  data_vars:
+    APCP_surface:
+      attrs: {}
+      data: 0.14749852527387206
+      dims: []
+    QObs(mm/h):
+      attrs: {}
+      data: 0.09448772915953622
+      dims: []
+    TMP_2maboveground:
+      attrs: {}
+      data: 284.8113476079217
+      dims: []
+  dims: {}
+xarray_feature_scale:
+  attrs: {}
+  coords: {}
+  data_vars:
+    APCP_surface:
+      attrs: {}
+      data: 0.856150005819496
+      dims: []
+    QObs(mm/h):
+      attrs: {}
+      data: 0.20432131453337793
+      dims: []
+    TMP_2maboveground:
+      attrs: {}
+      data: 10.600436414667525
+      dims: []
+  dims: {}
