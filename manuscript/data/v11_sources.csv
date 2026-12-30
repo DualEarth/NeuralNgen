@@ -1,0 +1,2 @@
+source_basins,divides,cells,training_labels,smallest_training_count,smallest_validation_count,replaced_stations,replaced_station_hours,temperature_replacements,precipitation_replacements,selected_pass,fitting_median_nse,fitting_median_absolute_bias_pct,fitting_joint,inactive_divides,sparse_divides,dry_week13_max_mm_h,sustained_excess_divides
+41,2348,24762,3291584,34313,2424,10,768,624,144,14,0.622001445661,14.9816291749,27,0,171,0.0627843148873,0

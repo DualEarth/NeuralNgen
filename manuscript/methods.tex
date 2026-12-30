@@ -241,17 +241,17 @@ We projected the station locations and network geometry to CONUS Albers (EPSG 50
 
 We then applied the synthetic pulses of Section~\ref{sec:diagnostic} to the additional networks. We ran each network separately on the GPU and repeated the simulation in groups ordered by station number. The grouped scalar objective was the sum of the individual \(F\) values. A basin contributes only to its own term. We tested the resulting gradients with respect to every hourly lateral input against the separate runs. We also compared hourly reach discharges, accepted step counts and final depths and velocities.
 
-\subsection{Fixed predictions isolate variation in the gauge records}\label{sec:periods}
+\subsection{Gauge records quantify the timing of weighted discharge}\label{sec:periods}
 The regional fit added Lopez Creek and nine other networks to the original two. For each of the 13 gauges we averaged precipitation over upstream divides by area, then over all hours in each period. We averaged discharge over valid hours. For Figure~\ref{fig:periods}a we divided the validation mean by the training mean of each variable. A ratio above 1 indicates a larger validation mean.
 
-For Figure~\ref{fig:periods}b we set every prediction to zero in Eq.~\eqref{eq:chunk}. At each window we divided the cumulative loss by the total over all 209 windows. Steep increases identify the dates contributing most to this reference loss. We also applied an equal error in equivalent depth at every valid gauge hour. The resulting share of the loss at gauge \(g\) equals \((A_g/s_g)^2/\sum_j(A_j/s_j)^2\).
+For Figure~\ref{fig:periods}b we isolated the squared observation term in Eq.~\eqref{eq:chunk} by setting \(\widehat y_{gt}=0\). We divided its cumulative sum by its total over 209 windows. Steep rises mark concentrations of weighted squared discharge. We also assigned the same depth error to each valid gauge hour. Gauge \(g\) then accounted for \((A_g/s_g)^2/\sum_j(A_j/s_j)^2\) of the loss.
 
-\subsection{A paired continuation isolates the residual scale}\label{sec:paired}
+\subsection{Two training scales share one validation rule}\label{sec:paired}
 We saved the 12-network fit at the end of epoch 22. We ran epochs 23 and 24 twice with the same starting parameters, Adam moments, random states, order of inputs and observation masks. The first branch retained Eq.~\eqref{eq:scales}. The second divided training residuals by
 \begin{equation}
  s_g^{\rm pool}=A_g\sigma_d/3.6.
 \end{equation}
-This denominator gives equal coefficients to equal depth errors at different gauges. Counts \(N_g\), state handling, clipping and learning rates remained fixed. We recomputed the original validation loss of each branch using Eq.~\eqref{eq:scales} at both epochs. The percentage change was \(100(\mathcal L_{\rm pool}/\mathcal L_{\rm original}-1)\) on the validation hours. A decrease indicates smaller standardized discharge errors under a common evaluation rule.
+This denominator assigns the same scale to depth errors at all gauges. Counts \(N_g\), state handling, clipping and learning rates stayed fixed. For each branch and epoch we checked the number of valid hours at each gauge. We reconstructed the validation loss by averaging the squared ratios of gauge root mean square error to \(s_g\) from Eq.~\eqref{eq:scales}.
 
 \clearpage
 \subsection{A reserved basin tests the complete prediction procedure}\label{sec:transfer}
@@ -270,16 +270,16 @@ Round & Fit networks & Fit gauges & Reserved river or creek & USGS ID\\
 \end{blocktable}
 
 
-Each fit used 30 epochs. The first two fits used gauge-specific training and validation scales throughout. Before the second transfer, we used the paired comparison in Section~\ref{sec:paired} to set the training protocol for round 3. The third fit used \(s_g\) through epoch 22, then \(s_g^{\rm pool}\) for eight epochs. We retain the original \(s_g\) for validation throughout. We reconstruct the validation criterion from the mean across gauges of the squared ratio of root mean square error to \(s_g\). The minimum determines the checkpoint.
+Each fit used 30 epochs. Rounds 1 and 2 used gauge-specific scales for training and validation. Before evaluating Salsipuedes Creek, we fixed the round 3 schedule using the continuations in Section~\ref{sec:paired}. Round 3 used \(s_g\) for training through epoch 22 and \(s_g^{\rm pool}\) for the final eight epochs. In every round we reconstructed validation loss with the gauge-specific \(s_g\) at each epoch and checked that the selected checkpoint attained the minimum.
 
-We checked the number of epochs, training devices, updates and the maximum absolute hourly volume residual over all training networks. At the selected epoch we counted divides with zero runoff over the full validation year. These checks distinguish a completed optimization from a simulation in which every divide contributed water during validation.
+We recorded the training device, epoch and update counts, clipped and zero gradient counts and the maximum absolute hourly volume residual during fitting and transfer. We counted divides with zero runoff throughout the validation year at the selected epoch.
 
-We verify the graph identifiers, model signature and dates before transfer. We independently match the hourly predictions to the USGS archive by station and time and repeat both score calculations. We compare the saved and reconstructed statistics for each source period and the full spatial holdout. We take the largest absolute difference for each statistic. For valid hours \(M\), let \(\bar y_M\) denote mean measured discharge. We calculate hourly efficiency relative to this constant prediction \citep{nash1970}. We also calculate signed volume bias,
+Before transfer we verified the graph identifiers, model signature and dates. We matched hourly predictions to the USGS archive by station and time. For each score we took the largest absolute discrepancy between the stored and reconstructed values across the three periods and the full spatial holdout. Let \(\bar y_M\) denote mean measured discharge over paired hours \(M\). We calculated hourly Nash--Sutcliffe efficiency (NSE), denoted \(E\) \citep{nash1970}. We also calculated signed volume bias \(B_V\).
 \begin{equation}
  E=1-\frac{\sum_{t\in M}(\widehat y_t-y_t)^2}{\sum_{t\in M}(y_t-\bar y_M)^2},
  \qquad B_V=100\frac{\sum_{t\in M}(\widehat y_t-y_t)}{\sum_{t\in M}y_t}.
 \end{equation}
-The operational stopping rule requires \(E\geq0.5\) and \(|B_V|\leq25\%\) on the full spatial holdout. For the first two transfers, failure of either condition admitted the evaluated basin to the next fit. The series closed after the third transfer. The experiment record retains every attempt and its original decision.
+The decision rule required \(E\geq0.5\) and \(|B_V|\leq25\%\) over the full spatial holdout. Negative \(B_V\) indicates a volume deficit. In rounds 1 and 2, failure of either criterion admitted the evaluated basin to the next fit. The series closed after round 3.
 
 \clearpage
 \subsection{Native grid cells and daily records check the hourly inputs}\label{sec:inputs}

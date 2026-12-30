@@ -1,0 +1,37 @@
+\clearpage
+\phase{Regional results}
+\section{All 2,348 source divides influenced the regional loss}\label{sec:v11results}
+\subsection{Travel times varied with the reference flow}
+The 123 hydraulic calculations in Section~\ref{sec:kernel} reached equilibrium in 72 to 360~h. The largest relative discrepancy between outlet discharge and lateral input over the final 12~h was \(8.0\times10^{-7}\). Across all divides and input rates, the largest deviation of the raw sensitivity sum from one was \(4.08\times10^{-6}\). The largest sum of negative magnitudes was 0.0210 before projection onto nonnegative responses.
+
+The median area-weighted lag across 41 watersheds was 18.65~h at 0.01~\rate, 7.91~h at 0.1~\rate{} and 6.18~h at 1~\rate. At the lowest rate, watershed means ranged from 4.98 to 65.36~h. A storm spanning a weekly boundary could therefore supply lateral inflow to many hours of the following target window.
+
+\subsection{Gauge errors reached every divide during fitting}
+The fitting record contained 3,291,584 valid gauge-hours (91.6\%). The historical weather replacement affected 10 gauges and 768 station-hours, comprising 624 temperature and 144 precipitation values. All 7,308 updates had nonzero parameter gradient norms. Clipping applied to 1,199 updates. Every divide met the derivative criterion in Section~\ref{sec:v11state} at least once in each pass. In pass 14, positive runoff coincided with a derivative above the threshold in 1,191,248 of 1,192,157 divide windows with observations.
+
+\subsection{Pass 14 met both targets at 12 source gauges}
+The selection year supplied 338,107 valid gauge-hours, with station coverage ranging from 27.6\% to 100\%. Pass 14 had the largest joint count (Table~\ref{tab:v11selection}). The same weights met both goals at 27 fitting gauges, with median \(E=0.622\) and median \(|B_V|=15.0\%\) over the ten fitting years.
+
+\begin{blocktable}{v11selection}{\topic{Hydraulic replay selects pass 14.} Each row summarizes the same 41 source gauges in water year 2012. The last column counts gauges with \(E\geq0.50\) and \(|B_V|\leq25\%\).}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrr@{}}
+\toprule
+Pass & Median \(E\) & Median \(|B_V|\) (\%) & Both goals\\
+\midrule
+7 & 0.402 & 27.9 & 10\\
+10 & 0.331 & 33.7 & 10\\
+\textbf{14} & 0.474 & 21.6 & 12\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+\topic{The replay also records divide runoff.} All 2,348 divides produced runoff during the frozen fitting replay. For 171 divides the rate was positive in fewer than 1\% of hours. No divide exceeded its precipitation total in both periods. The largest week-13 mean under zero precipitation was 0.0628~\rate.
+
+\clearpage
+\subsection{Eight withheld gauges met both targets in water year 2013}\label{sec:v11paired}
+The selected weights supplied runoff for 988,968 observed gauge-hours from January 2009 through September 2013. Across the 26 gauges, median \(E\) was 0.445 and median \(|B_V|\) was 19.9\% over the combined record. Eight gauges met both targets for that interval.
+
+Water year 2013 supplied 211,277 observed gauge-hours, 92.8\% of the possible total. Median \(E\) was 0.320 and median \(|B_V|\) was 14.7\%. Eight gauges met the efficiency threshold, 16 met the volume threshold and eight met both (Figure~\ref{fig:transfer}). Seven efficiencies were negative. At gauge 08070200, for example, a bias of \(-1.09\%\) coincided with \(E=-5.34\).
+
+\fig{transfer}{Each row describes one withheld gauge in water year 2013.}{The two points show hourly efficiency and signed volume bias for the selected v11 weights. Shading marks the target ranges. Bold identifiers mark gauges meeting both criteria. Positive bias denotes excess simulated volume. Section~\ref{sec:v11transfer} gives the axis transformations.}
+
+\topic{The same weights cover the source fitting and selection dates.} From January 2009 through September 2011, median \(E\) at the withheld gauges was 0.457 and median \(|B_V|\) was 28.2\%. Seven gauges met both criteria. In water year 2012 the corresponding medians were 0.357 and 31.1\%, with four gauges meeting both criteria.

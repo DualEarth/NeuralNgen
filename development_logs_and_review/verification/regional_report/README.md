@@ -1,6 +1,6 @@
 # The regional report uses saved source evidence
 
-The [review](../../regional_training_report.md) and [scorebook](../../regional_scorebook.xlsx) use the source networks and development panels. The historical manifest's target weather, discharge and previous scores are unnecessary for the report build. The verification command reads the requested station IDs to check separation.
+The [OWP report](../../regional_training_report.pdf) combines the [technical text](../../../manuscript/owp_report.tex) and [CAMELS appendix](../../regional_training_report.md). The [scorebook](../../regional_scorebook.xlsx) covers the earlier source networks and development panels. The [selected run](../ngiab_result/README.md), [terrain comparison](../ngiab_terrain/README.md) and [OWP checks](../ngiab_handoff/README.md) supply the new sections.
 
 ## The upstream experiments provide the tables
 
@@ -21,11 +21,11 @@ R=development_logs_and_review/verification/regional_report
 python "$R/pairs.py"
 python "$R/figures.py"
 python "$R/workbook.py"
-/usr/bin/python3 "$R/render.py"
+bash manuscript/compile.sh owp_report
 python "$R/check.py"
 ```
 
-The workbook contains stored measurements with text station IDs, sheet navigation and frozen filters. Negative NSE appears in red parentheses. The PDF has a bookmark per section. Each level-two Markdown heading starts a page. The PDF renderer rejects overflow. The Markdown edition preserves relative links to the calculation scripts, profiles, tables and supplementary reports.
+The workbook contains stored measurements with text station IDs, sheet navigation and frozen filters. Negative NSE appears in red parentheses. The compilation script calls the renderer for the 55 appendix pages and imports them with bookmarks in the LaTeX document. For a PDF-only rebuild use the final two commands with the existing figures. Each level-two Markdown heading starts a page. The PDF renderer rejects overflow. The Markdown edition preserves relative links to the calculation scripts, profiles, tables and supplementary reports.
 
 ## The software snapshot identifies the reviewed implementation
 

@@ -1,0 +1,53 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{preprint}[2026/12/28 Single-column technical preprint]
+\RequirePackage[T1]{fontenc}
+\RequirePackage[utf8]{inputenc}
+\RequirePackage{amsmath,amssymb,lmodern}
+\RequirePackage[letterpaper,margin=0.97in,top=.93in,bottom=.92in,headheight=16pt,headsep=14pt]{geometry}
+\RequirePackage{microtype,graphicx,xcolor,booktabs,tabularx,caption,titlesec,fancyhdr}
+\RequirePackage[round,authoryear]{natbib}
+\RequirePackage{xurl,hyperref}
+\definecolor{ink}{HTML}{152F47}
+\definecolor{teal}{HTML}{006B68}
+\definecolor{slate}{HTML}{4B6172}
+\hypersetup{colorlinks=true,linkcolor=teal,citecolor=teal,urlcolor=teal,
+bookmarksnumbered=true,bookmarksopen=true,bookmarksopenlevel=1}
+\urlstyle{same}
+\newcommand{\doi}[1]{\href{https://doi.org/#1}{\nolinkurl{#1}}}
+\newcommand{\rate}{\ensuremath{\mathrm{mm\,h^{-1}}}}
+\newcommand{\flow}{\ensuremath{\mathrm{m^3\,s^{-1}}}}
+\newcommand{\area}{\ensuremath{\mathrm{km^2}}}
+\newcommand{\topic}[1]{\textbf{\color{ink}#1}}
+\newcommand{\code}[1]{{\small\texttt{#1}}}
+\newcommand{\phase}[1]{\gdef\currentphase{#1}}
+\phase{Distributed rainfall--runoff modeling}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily\color{slate}\shorttitle}
+\fancyhead[R]{\small\sffamily\color{teal}\currentphase}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.35pt}
+\titleformat{\section}{\Large\bfseries\color{ink}}{\thesection}{.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{ink}}{\thesubsection}{.6em}{}
+\titlespacing*{\section}{0pt}{9pt}{5pt}
+\titlespacing*{\subsection}{0pt}{8pt}{3pt}
+\setlength{\parskip}{4.2pt plus 1pt minus 1pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{1.4em}
+\setlength{\bibsep}{3pt}
+\renewcommand{\arraystretch}{1.17}
+\captionsetup{hypcap=false,font=small,labelfont={bf,color=teal},labelsep=period,justification=raggedright,singlelinecheck=false,skip=5pt}
+\newcommand{\fig}[3]{\par\smallskip\begin{minipage}{\linewidth}
+\centering\includegraphics[width=\linewidth]{figures/#1.pdf}
+\captionof{figure}{\topic{#2} #3}\label{fig:#1}\end{minipage}\par}
+\newenvironment{blocktable}[2]{\par\medskip\begin{minipage}{\linewidth}
+\captionof{table}{#2}\label{tab:#1}\small\centering}{\end{minipage}\par\medskip}
+\newcommand{\preprinttitle}[2]{%
+\thispagestyle{plain}\hypersetup{pdftitle={#2}}
+{\sffamily\footnotesize\bfseries\color{teal}#1\hfill 28 DECEMBER 2026\par}
+\vspace{1pt}{\color{ink}\hrule height 1.6pt}\vspace{9pt}
+{\centering\color{ink}\bfseries\fontsize{21}{24}\selectfont #2\par}
+\vspace{6pt}{\color{ink}\hrule height .6pt}\vspace{6pt}}
+\newcommand{\printrefs}{\begingroup\small\raggedright\bibliographystyle{plainnat}
+\bibliography{references}\endgroup}
+\raggedbottom

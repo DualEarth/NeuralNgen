@@ -1,0 +1,35 @@
+\subsection{The realization maps eight weather fields}
+The tested realization sets \code{python\_type} to \code{lstm.bmi\_lstm.bmi\_LSTM} and \code{model\_type\_name} to \code{bmi\_lstm}. Its \code{init\_config} points to the per-divide YAML file using the \code{\{\{id\}\}} pattern. The \code{variables\_names\_map} associates each BMI name with the corresponding provider field in Table~\ref{tab:fields}. The names and units follow the tested OWP revision.
+
+\begin{blocktable}{fields}{\topic{The first two rows enter the weather vector.} The host requests all eight. Here \(\mathrm{W\,m^{-2}}\) denotes radiative flux density.}
+\begingroup
+\setlength{\tabcolsep}{3pt}
+\fontsize{8.1}{10.5}\selectfont
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lll@{}}
+\toprule
+Provider field & BMI name & Units\\
+\midrule
+\texttt{APCP\_surface} & \texttt{atmosphere\_water\_\_liquid\_equivalent\_precipitation\_rate} & \rate\\
+\texttt{TMP\_2maboveground} & \texttt{land\_surface\_air\_\_temperature} & K\\
+\midrule
+\texttt{DLWRF\_surface} & \texttt{land\_surface\_radiation\textasciitilde incoming\textasciitilde longwave\_\_energy\_flux} & \(\mathrm{W\,m^{-2}}\)\\
+\texttt{DSWRF\_surface} & \texttt{land\_surface\_radiation\textasciitilde incoming\textasciitilde shortwave\_\_energy\_flux} & \(\mathrm{W\,m^{-2}}\)\\
+\texttt{PRES\_surface} & \texttt{land\_surface\_air\_\_pressure} & Pa\\
+\texttt{SPFH\_2maboveground} & \texttt{atmosphere\_air\_water\textasciitilde vapor\_\_relative\_saturation} & kg/kg\\
+\texttt{UGRD\_10maboveground} & \texttt{land\_surface\_wind\_\_x\_component\_of\_velocity} & m/s\\
+\texttt{VGRD\_10maboveground} & \texttt{land\_surface\_wind\_\_y\_component\_of\_velocity} & m/s\\
+\bottomrule
+\end{tabular*}
+\endgroup
+\end{blocktable}
+
+\topic{Catchment configuration.} Set \code{basin\_id} to the divide identifier and \code{area\_sqkm} to its incremental area. Supply \code{elev\_mean}, \code{slope\_mean} and the one-element list \code{train\_cfg\_file}. The replay used \code{time\_step} of \code{1 hour}, \code{initial\_state} of \code{zero} and \code{verbose} of \code{0}. The six ancillary fields used two sets of constants for the interface experiment. A realization drawing from an operational weather provider should use its corresponding fields and verify units on arrival at the BMI.
+
+\subsection{Three files preserve the inference calculation}
+The selected directory is \path{runs/ngiab_regional_v1/epoch-003/}. The configuration specifies \code{cudalstm}, 126 units, a linear regression head, the hourly target \code{QObs(mm/h)} and \code{epochs} equal to 3. This index selects the weight file. The LSTM state dictionary contains recurrent weights and biases plus the regression head. The scaler contains the means and standard deviations shared by the divides.
+
+\topic{Identity check.} Compare the model digest in \code{handoff.json} using the NeuralNgen model loader after relocation. The digest covers the model tensors and scaling constants. The recorded SHA-256 value is
+
+{\small\ttfamily 7990756585dfff530f5cbf0e441a5d5b0b4d5f3f202df774b2a86e770b32714f\par}
+
+The accompanying \code{transfer\_check.csv} contains two synthetic sequences of 336 hourly inputs and expected local depths and flows. Initialize each sequence once and compare every hour. One sequence places a storm across a weekly training boundary. The receiver can perform this check before connecting the channel model.

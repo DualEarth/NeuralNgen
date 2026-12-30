@@ -1,0 +1,10 @@
+# Synthetic upland example. Use the model directory as the working directory.
+basin_id: high
+area_sqkm: 9.0
+elev_mean: 1600.0
+slope_mean: 85.0
+time_step: 1 hour
+initial_state: zero
+train_cfg_file:
+  - config.yml
+verbose: 0

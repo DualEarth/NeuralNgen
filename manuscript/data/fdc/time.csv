@@ -1,0 +1,4 @@
+arm,passes,updates,total_s,median_pass_s,clipped,zero_gradient,inactive_divide_passes,clipped_pct,extra_time_pct
+control,42,21924,353.3754352,8.235060876,4237,0,0,19.32585295,0
+light,42,21924,361.2017822,8.487370491,4273,0,0,19.49005656,2.214739963
+equal,42,21924,365.4733152,8.599251002,6991,0,0,31.8874293,3.423520376

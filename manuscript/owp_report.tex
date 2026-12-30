@@ -1,0 +1,130 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage{preprint}
+\newcommand{\shorttitle}{NeuralNgen\enspace / \enspace Office of Water Prediction}
+\hypersetup{pdfsubject={Distributed runoff training and transfer to NextGen}}
+% Import a complete letter page at the physical origin and index its heading.
+% Register the pages together so pdfTeX can share embedded fonts and images.
+\newcommand{\appendixpage}[2]{%
+  \pdfximage page #1 {\appendixfile.pdf}%
+  \expandafter\edef\csname sourcepage#1\endcsname{\the\pdflastximage}}
+\newcommand{\printpage}[2]{%
+  \thispagestyle{empty}\pdfbookmark[2]{A#1. #2}{diagnostic#1}%
+  \AddToHookNext{shipout/background}{%
+    \put(0,-\paperheight){\pdfrefximage\csname sourcepage#1\endcsname}}%
+  \null\clearpage}
+\begin{document}
+\preprinttitle{OFFICE OF WATER PREDICTION\quad / \quad TECHNICAL REPORT}{Distributed LSTM runoff for NextGen}
+\phase{Model and evidence}
+\section{One set of weights supplies local runoff}
+NeuralNgen trains a long short-term memory network (LSTM) to estimate the water entering each reach during each hour. A gauge measures the combined response of its upstream catchments. We used channel travel times to relate that measurement to local predictions. The Office of Water Prediction (OWP) can run the selected weights in its existing Python LSTM and pass the resulting inflows to its own channel model.
+
+\topic{Model to evaluate.} The regional fit used 2,888 catchments in 60 watersheds. A separate group of 20 watersheds contributed only to evaluation. Each catchment receives its own hourly precipitation and air temperature, mean elevation and mean land slope. Each retains its own memory. The third saved evaluation, after pass 14, supplied the selected weights.
+
+\begin{blocktable}{evidence}{\topic{The measurements address different parts of the system.} A gauge qualifies when hourly Nash--Sutcliffe efficiency reaches 0.50 and absolute volume bias is at most 25\%.}
+\begin{tabularx}{\linewidth}{@{}p{.29\linewidth}X@{}}
+\toprule
+Procedure check & Measured result\\
+\midrule
+Training signal & In each of 14 passes, the loss was sensitive to positive runoff in all 2,888 source divides.\\
+60 source gauges & In the validation year, 18 gauges qualified. Median efficiency was 0.585 and median absolute volume bias was 26.9\%.\\
+20 withheld watersheds & From October 2023 through May 2024, 12 gauges qualified. Median efficiency was 0.605 and median absolute volume bias was 17.0\%.\\
+High flows & At 11 of the 12 qualifying gauges, the simulated maximum fell below the observed maximum. At four, it fell below half.\\
+OWP model transfer & Over 336 hours on all 2,888 fitting catchments, the maximum absolute difference in hourly runoff was below \(10^{-6}\)~mm.\\
+\bottomrule
+\end{tabularx}
+\end{blocktable}
+
+\topic{Handoff.} Transfer the selected model, configuration and scaler together. The OWP implementation supplies the runoff depth for each hour. NextGen uses the local divide area to convert this depth to a lateral discharge. The receiving router accumulates those contributions downstream. Applying the training responses to the exported depths would introduce a second channel transit.
+
+\topic{Report guide.} Sections~\ref{sec:inputs}--\ref{sec:method} specify the data, training and evaluation. Section~\ref{sec:runtime} gives the files and variable mappings for a NextGen realization. Sections~\ref{sec:result} and \ref{sec:review} give the watershed scores and deployment checks. Section~\ref{sec:limits} describes the tests needed in the receiving system. Appendix~A preserves the CAMELS analyses, including controlled tests of channel timing, state continuity and the distribution of runoff among tributaries.
+
+\clearpage
+\phase{Watersheds and observations}
+\section{Each watershed has a fixed role}\label{sec:inputs}
+A research agenda for hydrology asks how process knowledge can enter models trained on observations \citep{nearing2021role}. Here the drainage network and channel travel times connect an outlet error to the upstream runoff rates that contributed to it. A previous application evaluated a basin-trained LSTM on 1,000 New England subcatchments using regional flow-duration curves \citep{frame2025machine}. We use downstream records to train the individual catchment predictions jointly.
+
+\subsection{The network defines the observation point}
+NextGen (\code{ngen}) organizes catchments, connections and model components on a shared hydrofabric \citep{ogden2026nextgen}. A divide is the land area draining locally to a reach. At a nexus the network connects incoming and outgoing reaches. Starting at the gauge, we trace all upstream divides. For a complete junction we sum all incoming terminal flows. Spatial separation requires disjoint upstream networks and a check of intersecting polygon areas.
+
+We screened 507 OWP identifiers, set aside 81 in existing inventories and checked connectivity, gauge crosswalks, mapped areas and waterbody identifiers. The geographic checks retained 158 candidates. Preliminary discharge availability, gauge location and agreement with the reported drainage area to within 5\% retained 84. We ranked candidates by their lowest estimated coverage across periods and assigned 80 stations. We replaced two overlapping training networks and one with zero outlet slope. The latter replacement included 258 divides. The final networks shared zero area.
+
+\topic{Assignment.} Snow fraction, aridity and precipitation seasonality came from the CAMELS attributes \citep{addor2017}. We assigned the first applicable class in order of snow fraction at least 0.40, snow fraction at least 0.20, aridity above 1.5, seasonality below \(-0.5\), and all remaining sites. A draw with seed 101 reserved 3, 3, 1, 3 and 10 gauges respectively. Geography and observation availability determined eligibility. Only source discharge values entered model fitting and selection.
+
+\subsection{The hourly clock aligns weather and discharge}
+The NextGen in a Box (NGIAB) data preprocessor supplies catchment boundaries and area-weighted Analysis of Record for Calibration (AORC) weather. The observation at UTC time \(t\) averages four approved U.S. Geological Survey discharge samples at \(t\), \(t+15\), \(t+30\) and \(t+45\) minutes. A missing sample masks the hour. Weather and memory advance through the gap. The collection required at least 80\% coverage and variation in each scored period. Section~\ref{sec:owp-interface} specifies precipitation accumulation and temperature timestamps.
+
+\clearpage
+\phase{Model fitting}
+\section{Persistent states carry information across seasons}\label{sec:method}
+\input{ngiab_fit}
+\topic{Architecture.} A single layer of 126 LSTM units maps standardized inputs to a hidden vector. During fitting we applied dropout with probability 0.1 before the linear readout. Each divide has 126 hidden and 126 cell values. The output transformation uses the same two constants on every divide.
+
+\clearpage
+\phase{Channel and objective}
+\input{owp_equations}
+\clearpage
+\phase{Evaluation}
+\input{ngiab_evaluation}
+\topic{Record checks.} We compared the archived source validation and reserve scores with a separate calculation on the paired hourly records. We checked the station identifiers, hour masks, chronological splits and the ranking of the three candidates. For the fitting dates, we used the stored gauge statistics.
+
+\topic{Traceability.} The station registry in \path{configs/ngiab_regional/stations.csv} joins eight-digit gauge identifiers to outlet identifiers, assigned groups and divide counts. The tables in \path{manuscript/data/ngiab/} contain scores for the three source checkpoints and all four reserve intervals. The verification script in \path{development_logs_and_review/verification/ngiab_result/} checks score reconstruction and resampling.
+
+\clearpage
+\phase{Diagnostic methods}
+\input{owp_controls}
+
+\clearpage
+\phase{Model exchange}
+\section{NextGen connects the runoff model to a router}\label{sec:runtime}
+The NGIAB project packages the framework and its dependencies in containers \citep{patel2025}. The data preprocessor supplies the spatial inputs. NeuralNgen trains the shared parameters offline. The NextGen realization names the implementation that will advance them.
+\input{owp_interface}
+\clearpage
+\phase{Realization settings}
+\input{owp_fields}
+
+\clearpage
+\phase{Source validation}
+\section{A single fit supplied 60 source and 20 withheld outlets}\label{sec:result}
+\input{ngiab_results}
+\clearpage
+\phase{Terrain and transfer}
+\input{ngiab_splits}
+\input{ngiab_diagnostics}
+
+\begin{blocktable}{groups}{\topic{Twelve gauges in three groups met both criteria.} Rows follow the order of assignment in Section~\ref{sec:inputs}. Each median describes the October 2023 through May 2024 record.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+First applicable condition & Median \(E\) & Median \(|B|\) & Both targets\\
+\midrule
+Snow fraction \(\geq 0.40\) & \(-0.296\) & 33.2\% & 0/3\\
+Snow fraction \(\geq 0.20\) & 0.675 & 15.8\% & 3/3\\
+Aridity \(>1.5\) & \(-49.610\) & 51.1\% & 0/1\\
+Seasonality \(<-0.5\) & 0.764 & 4.5\% & 3/3\\
+Remaining watersheds & 0.567 & 17.0\% & 6/10\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+\topic{Local conditions.} At Little Bighorn the signed volume error was positive despite snow fraction placing it in the same group as Bull Lake and Dinwoody. A common multiplier for the three watersheds would move at least one volume farther from the observation. The terrain comparison identifies where the model encounters unfamiliar individual inputs. Assessing the response at those sites also requires information about precipitation, storage and losses.
+
+\clearpage
+\phase{Local response}
+\section{Flow at the outlet constrains a sum of local rates}\label{sec:review}
+\input{owp_checks}
+\input{owp_parity}
+\clearpage
+\phase{Limits and release checks}
+\input{owp_limits}
+\clearpage
+\phase{Appendix methods}
+\input{owp_guide}
+\clearpage
+\phase{References}
+\printrefs
+\clearpage
+\IfFileExists{diagnostics.tex}{\def\appendixfile{diagnostics}}{\def\appendixfile{build/diagnostics}}
+\input{\appendixfile.tex}
+\let\appendixpage\printpage
+\pdfbookmark[1]{Appendix A. CAMELS tests and integration checks}{appendixA}
+\input{\appendixfile.tex}
+\end{document}

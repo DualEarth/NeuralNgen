@@ -1,8 +1,8 @@
-# Distributed runoff learning for NextGen
+# CAMELS records document training checks
 
-**27 December 2026   /   Regional hydrology and model transfer**
+**Appendix A   /   CAMELS experiments and integration checks**
 
-> **Decision.** Run the 41-source experiment with the persistent regional procedure. Treat its frozen spatial evaluation as the next test of transfer. The launch configuration met both targets at four of 13 development probes. Its accuracy on new watersheds remains uncertain.
+> The [full OWP report](regional_training_report.pdf) presents both regional fits. Its [LaTeX source](../manuscript/owp_report.tex) defines the main text. Pages A1–A55 document the historical CAMELS analyses and the tests behind the training procedure.
 
 ### Large volume errors appear before routing
 
@@ -10,19 +10,19 @@ In the archived v10 run, the final model reached a median hourly Nash–Sutcliff
 
 | Check | Measured result |
 | --- | --- |
-| Model choice | 10 of 41 qualified at pass 162, up from 5 at the archived pass 72 |
-| Channel delay | Median WY2012 lag fell from +6.5 h to +0.5 h at 20 familiar outlets |
+| Model choice | 10 of 41 qualified at pass 162 under the joint selection rule |
+| Channel delay | Median WY2012 lag was +0.5 h at 20 familiar outlets |
 | State continuity | OWP matched 841,536 hourly depths within 0.00000335 mm/h |
 | Local evidence | A 21.7% change in local water corresponded to 1.8% at the outlet |
 | Regional rehearsal | All 2,348 divides received a gradient with weights held fixed |
 
-*The delay comparison adds travel during fitting in the launch configuration. The local check compares absolute changes across tributaries and at their outlet, each relative to the original volume. Both results are medians over the same 20 outlets.*
+*The lag check uses the v11 hydraulic settings. The local check measures absolute changes across tributaries and at their outlet, each relative to the original volume. Both checks report medians over the same 20 outlets.*
 
-### The next run has one training procedure
+### Both regional fits selected pass 14
 
-The local LSTM receives hourly precipitation and temperature with elevation and slope. A hydraulic approximation specific to each divide carries gauge errors back to local runoff. Three full channel replays rank models by how many gauges reach **NSE ≥ 0.50 and absolute volume bias ≤ 25%** together.
+The local LSTM receives hourly precipitation and temperature with elevation and slope. A hydraulic approximation specific to each divide carries gauge errors back to local runoff. Full channel replays evaluate three checkpoints. A station meets the joint target at **NSE ≥ 0.50 and absolute volume bias ≤ 25%**.
 
-Across 13 probes, median NSE reached 0.274 for the distributed model and 0.132 for the lumped control. Both targets were met at four and three probes respectively. The full regional fit and all 26 formal spatial evaluations remain for the next run.
+Four of 13 development probes met both targets. Median NSE across all 13 was 0.274. In [CAMELS v11](verification/regional_v11_result/README.md), eight of 26 withheld gauges qualified in WY2013, with median NSE 0.320 across all 26. In [NGIAB](verification/ngiab_result/README.md), 12 of 20 qualified from October 2023 through May 2024, with median NSE 0.605 across all 20.
 
 ## The evidence spans three scales
 
@@ -36,9 +36,9 @@ The hydrofabric connects each local drainage area, or divide, to a channel reach
 
 ### A new watershed tests regional transfer
 
-Train a shared model on one group of watersheds, then supply a second group with weather and terrain. The development probes are source watersheds reserved within each small experiment. The operational evaluation uses a separate set of 26 stations.
+A shared model receives weather and terrain for geographically withheld watersheds. The development probes came from the CAMELS source set. The completed v11 evaluation used 26 separate stations.
 
-Pages 29 through 41 compare training choices using the earlier travel calibration. Pages 46 through 48 repeat the comparison with the hydraulic settings in the launch script. Use page 48 for the final comparison against lumped training.
+Page numbers below refer to Appendix A. Pages A29–A41 document sensitivity tests with the earlier travel calibration. Pages A46–A48 use the v11 hydraulic settings. These historical checks reuse training and validation records.
 
 | PDF pages | Analysis |
 | --- | --- |
@@ -49,14 +49,14 @@ Pages 29 through 41 compare training choices using the earlier travel calibratio
 | 16–20 | Travel during training, gradient accuracy and shared updates |
 | 21–28 | Local identifiability, controlled runoff and tributary observations |
 | 29–35 | Repeatability, longer fitting histories and four later water years |
-| 36–41 | Schedule, scaling, lumped control, travel and initial memory |
+| 36–41 | Schedule, scaling, observation coverage, travel and initial memory |
 | 42–48 | Production pilot, independent OWP checks and sensitivity |
 | 49–52 | Code map, full-size rehearsal, timing and verification |
 | 53–55 | Launch, evaluation, limits and reproducibility |
 
 > **Reading the results.** Higher NSE indicates lower squared error relative to the variability of measured flow. An NSE of zero matches the measured mean as a constant predictor. A positive volume bias means excess water. A positive timing offset means late arrival.
 
-## Each experiment tests a different prediction
+## The CAMELS experiments separate space and time
 
 The transferable quantity is hourly water depth delivered from an individual drainage area to its channel. One long short-term memory network (LSTM) uses the same parameters on every divide. Each divide has its own hidden and cell states. Summing simulated depth times divide area gives the generated volume upstream of a gauge. The hydraulic calculation estimates how much of that volume crosses the gauge during each hour. Discharge observations constrain that last quantity.
 
@@ -65,7 +65,7 @@ The transferable quantity is hourly water depth delivered from an individual dra
 | Experiment | Warm-up starts | Fitting starts | Fitting ends | Evaluation |
 | --- | --- | --- | --- | --- |
 | Original v10 | Dec 2008 | Jan 2009 | Sep 2011 | WY2012 |
-| Extended pilot | Oct 2000 | Oct 2001 | Sep 2011 | WY2012 |
+| Extended pilot and v11 | Oct 2000 | Oct 2001 | Sep 2011 | WY2012 |
 | Earlier short fit | Jan 2005 | Jan 2006 | Sep 2008 | WY2009 to 2012 |
 | Earlier extended fit | Oct 2000 | Oct 2001 | Sep 2008 | WY2009 to 2012 |
 
@@ -73,17 +73,17 @@ Water years (WY) start October 1 of the preceding calendar year. The intervals a
 
 ### Basin roles separate diagnosis from testing
 
-The v10 replay covers 41 gauges and 2,348 divides. A development panel fits eight of those gauges and uses four others as spatial probes. A second disjoint panel fits 12 and probes nine. Probes supply no labels, normalization statistics or checkpoint scores to their panel. All have appeared in v10 training and remain development data.
+The v10 replay covers 41 gauges and 2,348 divides. One panel fits eight gauges and uses four others as spatial probes. A second disjoint panel fits 12 and probes nine. Each panel uses its fitting gauges alone for scaling, loss and selection. All probes appeared in v10 training.
 
-The 26 formal spatial holdouts retain the original start in December 2008. In their output, `train` names calendar dates. Every one of those basins is geographically withheld throughout. The `test` row additionally withholds time, covering October 2012 through September 2013. The previous workflow had already reported these scores. This review made no new predictions there or in the subsequent source test year.
+The 26 CAMELS spatial holdouts retain their December 2008 start. The label `train` identifies fitting dates at geographically withheld locations. The `test` row covers later dates as well, from October 2012 through September 2013. Both CAMELS exports used this calendar.
 
-> **Interpretation.** The replays diagnose changes through time at familiar outlets. Smaller experiments test the procedure. Only a new regional fit and a frozen export evaluation can quantify performance on the operational split.
+> **Station roles.** The panels measure transfer within the 41-source development sample. The [v10 and v11 records](verification/regional_v11_result/v10_v11_paired.csv) archive 26 other gauges. The NGIAB study has its own watersheds and calendar.
 
-## The objective selects pass 162
+## Joint scoring identifies v10 pass 162
 
 At each gauge, keep every hour with an observed discharge. Hourly Nash–Sutcliffe efficiency (NSE) equals one minus the sum of squared errors divided by the sum of squared deviations from the observed mean. Volume bias equals 100 times the simulated volume divided by observed volume, minus 100. Positive bias indicates excess volume. Equal hourly durations cancel in the ratio. Both calculations use the same observed hours.
 
-A gauge qualifies when **NSE ≥ 0.50 and absolute volume bias ≤ 25%** together. Undefined metrics cannot qualify. Rank full hydraulic replays by number qualifying, then higher median NSE, then lower median absolute bias. An exact tie keeps the earlier model. All 41 gauges have both measures in the original validation year.
+A gauge qualifies when **NSE ≥ 0.50 and absolute volume bias ≤ 25%** together. Qualification requires both metrics to be defined. Rank full hydraulic replays by number qualifying, then higher median NSE, then lower median absolute bias. An exact tie keeps the earlier model. All 41 gauges have both measures in the original validation year.
 
 | Pass | Fit NSE | WY2012 NSE | Absolute bias | Qualifying | Old loss |
 | --- | --- | --- | --- | --- | --- |
@@ -93,17 +93,17 @@ A gauge qualifies when **NSE ≥ 0.50 and absolute volume bias ≤ 25%** togethe
 
 *The table uses medians of gauge NSE and absolute validation bias. The last column is the arithmetic mean of the original station losses. The archived export remains pass 72.*
 
-### Two outlets changed the prior decision
+### Two outlets account for much of the loss variation
 
 The old score divided each station's validation mean squared depth error by the square of its fitting standard deviation plus a 0.1 mm/h offset inside the square. The same change in validation NSE therefore received different weights according to the station's validation variance relative to the fitting scale.
 
-From pass 72 to 162, Horse Creek alone added 0.01255 to mean loss and Leaf River added 0.00540. The net increase over all stations was only 0.00382. Meanwhile NSE improved at 30 gauges and absolute bias improved at 27. Eight new stations met both targets and three lost that status.
+The difference in mean loss between passes 162 and 72 was +0.00382. Contributions from Horse Creek and Leaf River were +0.01255 and +0.00540 respectively. The other stations together contributed about −0.01413. Eight stations qualified at pass 162 alone among these two checkpoints and three at pass 72 alone.
 
 ### The choice survives omission checks
 
-The new rule picked 162 in all 41 single-gauge deletions and all eight single-region deletions. In 20,000 paired draws of eight hydrologic regions with replacement, it picked 162 in 85.45%. Each draw included all gauges in each sampled region. The central 95% of changes in the fraction qualifying spanned −6.25 to +29.55 percentage points. The [resampling analysis](regional_inputs.md) describes sensitivity to composition in a single year. Ten successes still leave 31 gauges below the objective.
+The joint rule selected pass 162 in all 41 single-gauge deletions and all eight single-region deletions. In 20,000 paired draws of eight hydrologic regions with replacement, it selected 162 in 85.45%. Each draw included all gauges in each sampled region. The [resampling analysis](regional_inputs.md) describes sensitivity to composition in a single year. Thirty-one gauges fell outside the joint target at pass 162.
 
-## Routing raised median NSE after refinement
+## The v10 replay checks volume and lag
 
 For each of the 41 source gauges, replay 33,600 hours at each saved checkpoint. Compare the sum of upstream local inflows in m³/s with the same generated water after channel routing. Score each against observed discharge at identical valid hours. All 123 routed replays reproduced the archived observation counts, NSE, bias and RMSE within the [verification tolerances](verification/regional_replay/README.md).
 
@@ -111,33 +111,33 @@ For each of the 41 source gauges, replay 33,600 hours at each saved checkpoint. 
 
 *Each line connects two medians from the same 41 gauges. Lag maximizes correlation over ±24 integer hours on the common interior sample. A positive lag means the simulation arrives late. All replays use nonnegative deployed runoff. Direct runoff is a timing diagnostic because the observed water has already traversed the channel.*
 
-### The first two checkpoints anticipate no further travel
+### Direct predictions had zero median lag
 
-During the first 144 passes, training compared an area-weighted signed prediction directly with gauge flow. At both checkpoints, median validation lag was zero before routing and +9 hours afterward. Routing improved validation NSE at 16 stations at pass 72 and 17 at pass 144.
+During the first 144 passes, training compared an area-weighted signed prediction directly with gauge flow. At both checkpoints, median validation lag was zero before routing and +9 hours afterward. The lag measures the alignment of the two time series at the gauge.
 
-The last 18 passes used a fitted 48-hour response per outlet and also changed the output clamp, overlap, dropout, residual scaling and learning rate. Pass 162 generated water earlier. Routing now improved NSE at 40 of 41 stations in fitting and 34 in validation. Joint successes on validation went from eight before routing to ten after it.
+The last 18 passes used a fitted 48-hour response per outlet and also changed the output clamp, overlap, dropout, residual scaling and learning rate. At pass 162, eight direct series and ten routed series met both validation criteria. The channel redistributed the same generated water over time.
 
-### Removing a fixed delay explains less of the final error
+### A time shift tests sensitivity to alignment
 
-Estimate a separate shift per outlet using only fitting data and a wider ±96-hour search. Apply it unchanged on matched interior validation hours. The median paired gains in routed hourly NSE were 0.105, 0.073 and 0.005 at successive passes. Advancing predictions can require future values. This retrospective calculation diagnoses timing and stays outside the prediction workflow.
+Estimate a separate shift per outlet using only fitting data and a wider ±96-hour search. Apply it unchanged on matched interior validation hours. Median differences between shifted and unshifted routed NSE were +0.105, +0.073 and +0.005 at successive passes. Advancing predictions can require future values. This retrospective calculation diagnoses timing and stays outside the prediction workflow.
 
-## Direct fitting can learn channel delay
+## Synthetic runoff separates two delays
 
 A controlled model stores snow, soil moisture, rapid flow and groundwater at 116 divides. Each of eight basins receives its own hourly weather. The nonlinear channel routes the known runoff. Two identically initialized LSTMs learn from the resulting outlets for 100 passes. One compares upstream generation directly to the gauge. The other includes travel from each divide during training.
 
 ![Lag before and after routing in the controlled experiments](verification/regional_timing/replicated_timing.png)
 
-*At each gauge, maximize hourly correlation over ±48 hours on identical interior samples. Interpolate between adjacent offsets at the maximum. Positive is late. The crosses show the delay of routing true runoff once at left and the extra delay of two traversals at right. Each connecting line compares the two training methods.*
+*At each gauge, maximize hourly correlation over ±48 hours on identical interior samples. Interpolate between adjacent offsets at the maximum. Positive is late. Crosses show the delay of routing true runoff once at left and the extra delay of two traversals at right. Lines link runs at the same gauge.*
 
-The direct fit lagged true basin generation by a median 4.63 hours in the subsequent 26 weeks. With travel included, the lag was 0.05 hours. After nonlinear routing the corresponding gauge lags were 4.70 and 0.09 hours. The relative timing of divides within a basin explained little of the extra delay. The model learned mainly a shared basin delay.
+During the subsequent 26 weeks, median lags relative to true generation were 4.63 and 0.05 hours for the direct and travel losses, respectively. Corresponding gauge lags were 4.70 and 0.09 hours after nonlinear routing. The delay was mainly common to the basin. The timing of individual divides contributed little to the extra delay.
 
-With measured discharge, including travel moved routed predictions earlier in 72 of 74 usable fitting station-years. Absolute lag fell in 67, with the median falling from 4.23 to 0.72 hours. The [timing study](verification/regional_timing/README.md) includes rain perturbations, seed checks and independent routing. Direct fitting can absorb channel delay. Routing that output adds travel a second time.
+The measured-flow check included 74 usable fitting station-years. Median absolute lag was 0.72 hours with travel in the loss. The [timing study](verification/regional_timing/README.md) includes rain perturbations, seed checks and independent routing. A gauge label includes channel delay. Assigning the entire delay to runoff generation can count travel time twice.
 
 ## Water crosses several reaches in one hour
 
-The model supplies one mean lateral rate per reach per hour. The channel divides the hour into adaptive steps no longer than 120 seconds. Its staggered one-dimensional Saint-Venant calculation conserves water by exchanging signed face volumes. Upwind momentum transport, a pressure gradient, donor-volume limits and implicit friction govern the updates. Tributaries join the receiving reach through its upstream cell. The outlet records the signed water volume through the selected faces divided by 3,600 seconds.
+The model supplies one mean lateral rate per reach per hour. The channel divides the hour into adaptive steps of at most 120 seconds. Its staggered one-dimensional Saint-Venant calculation conserves water by exchanging signed face volumes. Upwind momentum transport, a pressure gradient, donor-volume limits and implicit friction govern the updates. Tributaries join the receiving reach through its upstream cell. The outlet records the signed water volume through the selected faces divided by 3,600 seconds.
 
-The time step depends on velocity, gravity-wave speed and effective cell length. The Courant number must satisfy the 0.4 bound at both ends of a step. A failed trial rolls back. Starting slightly below the bound, at 0.398 when the Courant restriction controls, reduced attempts by 21.93% on average in the six-event comparison. The original controller remains available for exact reconstruction of v10.
+The time step depends on velocity, gravity-wave speed and effective cell length. The Courant number must satisfy the 0.4 bound at both ends of a step. A failed trial rolls back. When the Courant restriction controls, the production proposal starts at 0.398. The six-event check measured a mean 21.93% difference in attempt counts relative to starting at the bound. The original controller remains available for exact reconstruction of v10.
 
 ### Throughput and signal speed have different meanings
 
@@ -145,7 +145,7 @@ A one-hour inflow of 4 m³/s enters the first of eight initially dry 180 m reach
 
 With actual network geometry, a passive tracer marks the new lateral water for one hour. Each face transfers its donor cell's labeled fraction. In six modeled events, 0.12% to 14.63% of the new volume had at least two net reach-end crossings in an hour, counting the terminal boundary, on the 500 m grid. The corresponding range at 250 m was 0.07% to 13.91%. The wave can also displace previously stored water, so the rate response can precede the arriving tracer.
 
-### Hydraulic assumptions dominate the exchange interval
+### Six event windows test hydraulic sensitivity
 
 | Change from v10 | Flow difference | Peak difference | Centroid shift |
 | --- | --- | --- | --- |
@@ -193,7 +193,7 @@ At Horse Creek, RMSE rose by a factor of 6.78 despite a 29% increase in observed
 
 ### A few events dominate validation error
 
-Sum squared errors over each rolling 168-hour interval where discharge was observed. The worst interval accounted for a median 42.4% of annual squared error. Fourteen stations accumulated more than half of the year's squared error in one such week. The high fitting scores show the network's ability to reproduce the particular events it saw. The combination of missed events, false peaks and reduced flow variability explains why repeating the same short record gave little assurance about later years.
+Sum squared errors over each rolling 168-hour interval where discharge was observed. The worst interval accounted for a median 42.4% of annual squared error. Fourteen stations accumulated more than half of the year's squared error in one such week. A missed storm or a false peak can dominate the annual error. Its effect on NSE depends on observed flow variability in that year.
 
 The [station audit](regional_inputs.md) includes precipitation substitutions, leave-period-out checks, individual storms and exact observation masks.
 
@@ -215,7 +215,7 @@ At each station divide total observed runoff depth by total precipitation over t
 
 Of the lowest 14, thirteen received too much predicted water. Of the highest 14, ten received too little. The middle half of predictions spanned 18.1 mm before routing and 18.2 mm after. Across all 123 station and checkpoint comparisons, routing preserved the direction of volume bias.
 
-A simple volume estimate using each station's fitting runoff ratio times validation precipitation achieved 24.9% median absolute bias. Only 19 of 41 routed predictions beat it. This benchmark needs previous flow measurements. The model must infer response from terrain, weather and history to work at an ungauged divide.
+The ratios group stations by measured response during fitting. The local model uses terrain, weather and recurrent state at an ungauged divide. These groups locate volume errors using information available at the gauge.
 
 ## Polygon areas resolve a local discrepancy
 
@@ -255,13 +255,13 @@ At Millers Creek near Munday, Texas (08082700), WY2012 NSE was −6.73 at pass 2
 
 A rolling 168-hour sum of squared errors reached its maximum in the week starting October 8 at 20 UTC. The original model generated 6.80 mm and the gauge measured 0.165 mm of equivalent depth. The channel released 7.05 mm including previously stored water. Its maximum of 23.79 m³/s compares with 0.56 m³/s observed. Resetting only the LSTM at October 1 increased the maximum to 98.53 m³/s. In the seven days centered on the September measured peak, simulated generation was zero and measured depth was 1.83 mm.
 
-NLDAS rain reduced the October peak to 5.74 m³/s. The September weekly maximum was 0.90 m³/s versus 9.30 observed. Across eight gauges it reduced median NSE from 0.544 to 0.376 and the number qualifying from four to one. These products differ enough to change the diagnosis of individual storms.
+With NLDAS precipitation the October peak was 5.74 m³/s. In September the weekly maximum was 0.90 m³/s with 9.30 observed. In this eight-gauge forcing check, median NSE was 0.376 and one gauge qualified. The precipitation assigned to a given storm influences the diagnostic.
 
 ## State persists across every training week
 
-Each divide carries a 126-element hidden vector and a 126-element cell vector. Hours without discharge observations still advance both. In v10, every pass replayed all prior weather with the weights from the beginning of that pass. Shuffled weekly updates retrieved the saved states. Those states retained long histories. As optimization progressed, the saved states reflected increasingly old weights.
+Each divide carries a 126-element hidden vector and a 126-element cell vector. Weather advances both through gaps in discharge. In v10, every pass replayed all prior weather with the weights from the beginning of that pass. Shuffled weekly updates retrieved the saved states. Those states retained long histories. As optimization progressed, the saved states reflected increasingly old weights.
 
-### The new pass moves forward in time
+### The regional fits advance in chronological order
 
 For a target from hour a up to hour b, the incoming state precedes a minus 336 hours. Advance it by the target length, keep that boundary for the next update, then advance another 336 hours. Differentiate through both segments together. Detach the saved boundary from earlier computations. This uses each weather hour once on the carried trajectory. It also recomputes the recent history under the current weights.
 
@@ -293,11 +293,11 @@ Read the first and last UTC labels of each target window from the [regional cale
 
 The first incoming state contains 8,424 hours of initialization. The training calculation advances that state from hour −336 to just before hour −169. It keeps this boundary while completing the rest of the first row. The second row starts there, after the optimizer update. Its first 168 hours advance the boundary to just before hour −1. Each scored hour belongs to exactly one week.
 
-Over ten years, 48 intervals of 167 hours and 474 intervals of 168 hours cover all 87,648 hours. Hours without measurements still drive runoff and change later states. This arrangement preserves the early weather history across updates while limiting the memory needed to compute a gradient. Each frozen inference row in a receiving system can advance one hour at a time without any overlap.
+Over ten years, 48 intervals of 167 hours and 474 intervals of 168 hours cover all 87,648 hours. Hours without measurements still drive runoff and change later states. This arrangement preserves the early weather history across updates while limiting the memory needed to compute a gradient. Frozen inference advances one hour per update.
 
-## Two divides sustain runoff without rain
+## Two divides sustain runoff during dry weather
 
-Divide `cat-3309901` above 11473900 received 1,256.70 mm of precipitation during WY2012. Generated runoff divided by precipitation fell from 0.242 at pass 72 to 0.018 at pass 144, then rose to 4.875 at pass 162. Its largest absolute cell activation reached 8,741 at the start of validation and 14,606 at the end. These internal values have no physical storage units.
+Divide `cat-3309901` above 11473900 received 1,256.70 mm of precipitation during WY2012. Generated runoff divided by precipitation fell from 0.242 at pass 72 to 0.018 at pass 144, then rose to 4.875 at pass 162. Its largest absolute cell activation reached 8,741 at the start of validation and 14,606 at the end. These activations are dimensionless.
 
 ### The initial state controls the anomaly
 
@@ -326,7 +326,7 @@ For each network, convert local hourly depth r into an inflow by multiplying by 
 
 ### A single backward calculation gives all paths
 
-From the equilibrated state, run 336 hours of constant inflow. Differentiate the last outlet discharge with respect to each divide's inflow in each preceding hour, including that hour. Reverse the time index to get an impulse response at lags 0 through 335. Each response must integrate to within 1% of unity and have at most 0.05 total negative mass. Remove small negative portions and normalize each response to sum to one. These curves depend on hydraulic geometry and forcing level. They use no measured flow or fitted rainfall–runoff weights.
+From the equilibrated state, run 336 hours of constant inflow. Differentiate the last outlet discharge with respect to each divide's inflow in each preceding hour, including that hour. Reverse the time index to get an impulse response at lags 0 through 335. Each response must integrate to within 1% of unity and have at most 0.05 total negative mass. Remove small negative portions and normalize each response to sum to one. Hydraulic geometry and the prescribed loading alone determine these curves.
 
 ### Each generated volume enters once
 
@@ -334,11 +334,11 @@ The first 0.03162 mm/h takes the low-rate response. The increment up to 0.31623 
 
 ### The optimizer targets residuals at all available outlets
 
-For each station and weekly window sum the squared hourly depth residuals over observed hours. Divide this sum by N × (σ + 0.05)², where N is that station’s total number of valid fitting hours and σ its population standard deviation of hourly runoff depth in mm/h. Sum the contributions over gauges and multiply by 522 divided by the number of gauges. Each gauge has equal nominal weight over a pass. The Adam optimizer clips the joint gradient norm to one and uses 10% dropout on features entering the output layer. A cosine schedule reduces the learning rate from 0.002 to 0.000124 at pass 14.
+For each station and weekly window sum the squared hourly depth residuals over observed hours. Divide this sum by N × (σ + 0.05)², where N is that station’s total number of valid fitting hours and σ its population standard deviation of hourly runoff depth in mm/h. Average the contributions over gauges and multiply by the number of windows per pass, 522 for v11 and 209 for NGIAB. Each gauge has equal nominal weight over a pass. The Adam optimizer clips the joint gradient norm to one and uses 10% dropout on features entering the output layer. A cosine schedule reduces the learning rate from 0.002 to 0.000124 at pass 14.
 
 In the regional workflow the [projection](../src/neuralngen/distributed/travel.py) enters only the training loss. All three candidate exports undergo complete nonlinear channel replay before selection.
 
-## The projection matched most hydrographs
+## The projection has measurable error
 
 Feed each trained runoff series into the complete nonlinear channel and into each candidate approximation. Compare the estimated hydrograph with the **nonlinear model output** using NSE, total absolute difference divided by total reference discharge and the ratio of the two largest discharges. This measures agreement between calculations on the same inputs. The observational scores use a separate reference.
 
@@ -354,21 +354,21 @@ Feed each trained runoff series into the complete nonlinear channel and into eac
 
 ### Local rate preserves separate tributary responses
 
-The two three-level methods gave similar outlet errors. With the local calculation, changing one tributary's runoff changes just its own contribution to the projected hydrograph. A basin-wide switch can alter the timing assigned to water on other paths. The local method also had lower median relative RMS error, 9.26% versus 9.64%.
+In the local calculation, changing one tributary’s runoff changes just its own contribution to the projected hydrograph. A basin-wide switch can alter the timing assigned to water on other paths. Median relative RMS error for the local calculation was 9.26%.
 
 Over the fitting records at passes 72, 144 and 162 the local method had median agreement of 0.996, 0.996 and 0.994. The corresponding validation values were 0.995, 0.993 and 0.988. The [comparison](verification/regional_replay/approximation.csv) uses the original controller for consistency with the archived hydraulics.
 
 ### Dry channels can respond differently
 
-At 09512280 the pass 162 validation peak was 2.53 times the nonlinear peak. The flow difference reached 52.7%. Equilibrium responses cannot fully represent the first wetting of a dry reach or the filling and draining of channel storage. Full replay protects the checkpoint decision. Training still sees the approximation.
+At 09512280 the pass 162 validation peak was 2.53 times the nonlinear peak. The flow difference reached 52.7%. The nonlinear solver tracks the wetting of a dry reach and changes in channel storage. Training uses equilibrium responses. The full nonlinear replay supplies the discharge used for selection.
 
-## Travel improves the direction of learning
+## Flow paths affect the gradient direction
 
 At a gauge peak, a nearby divide can supply too much water while a slower tributary supplies too little at that hour. Among 35 source networks with complete observations for a 120-hour peak window, 19 had opposing signs of the hydraulic loss derivative across divides in the first hour. Instantaneous aggregation gives every tributary the same sign.
 
 ### The full channel supplies a numerical reference
 
-Use pass 162 to generate local depths, then hold the initial channel and recurrent states fixed. Differentiate half the sum of squared discharge errors with respect to hourly lateral inflows. Apply the depth-to-discharge conversion and differentiate the LSTM to obtain a second vector over shared model parameters. Repeat with each faster estimate of outlet flow. The cosine is the dot product divided by both vector lengths. A value of one indicates identical directions. A negative value indicates that a sufficiently small step along one descent direction increases the other objective.
+Use pass 162 to generate local depths, then hold the initial channel and recurrent states fixed. Differentiate half the sum of squared discharge errors with respect to hourly lateral inflows. Apply the depth-to-discharge conversion and differentiate the LSTM to obtain a second vector over shared model parameters. Repeat with each approximation of outlet flow. The cosine is the dot product divided by both vector lengths. A value of one indicates identical directions. A negative value indicates that a sufficiently small step along one descent direction increases the other objective.
 
 | Training calculation | Inflow cosine | Weight cosine | Opposed weight vectors |
 | --- | --- | --- | --- |
@@ -381,7 +381,7 @@ Use pass 162 to generate local depths, then hold the initial channel and recurre
 
 ### Hydrograph errors also rotate the gradient
 
-When each method used identical residuals from the full channel, the three-level method reached median cosines of 0.973 at inflows and 0.995 at weights. The lower values with its own residuals indicate that differences in the simulated hydrograph also matter. With its own residuals, the median norm of its weight-gradient error was 47% of the reference norm. A close direction permits a substantial difference in step size.
+Using the full channel residuals, the three-level calculation had median cosines of 0.973 at inflows and 0.995 at weights. This isolates the derivative of travel from the simulated residuals. With its own residuals, the median norm of the weight-gradient error was 47% of the reference norm. A close direction permits a substantial difference in step size.
 
 > This comparison measures how closely the training procedure follows the selected hydraulic equations. The test uses fixed weights during high flows. Independent runoff observations would be required to measure physical accuracy at a divide.
 
@@ -391,33 +391,33 @@ When each method used identical residuals from the full channel, the three-level
 
 Take the weights at the end of a 14-pass, eight-gauge fit. At each of 522 weeks, form each gauge's derivative separately. The dot product of that gradient with the sum over gauges gives the first-order decrease per unit learning rate along the negative combined gradient. A negative value means the gauge's objective would increase for a sufficiently small step.
 
-Without dropout, 789 of 2,955 gauge-weeks with appreciable signal opposed that direction. The signs differed within 419 weeks. After clipping each combined vector to norm one, the summed adverse effects amounted to 0.91% of the favorable effects. Every gauge had a net favorable sum. Two dropout draws increased the opposed fraction from 26.7% to about 39.5% while preserving about 99.4% of the deterministic first-order gain. These [direction checks](verification/regional_review/credit/vector_summary.csv) hold weights constant and omit Adam's running moments.
+Without dropout, 789 of 2,955 gauge-weeks with appreciable signal opposed that direction. The signs differed within 419 weeks. After clipping each combined vector to norm one, the sum of predicted increases was 0.91% of the sum of predicted decreases. Each gauge had a negative net loss derivative. Two dropout draws gave about 39.5% opposed directions. These [direction checks](verification/regional_review/credit/vector_summary.csv) hold weights constant and omit Adam’s running moments.
 
-### Forcing simultaneous descent helped the current week
+### A projected step tests local descent
 
-In a separate 52-week fit, project the proposed Adam step toward a direction that reduces every well-observed, active gauge loss to first order. Compare the actual changes from the original and corrected steps using identical incoming states. At three initializations, the count of improved gauge-weeks rose from 489 to 642 on the current targets and from 484 to 596 on the following targets. These counts reuse 407 observed gauge-weeks at each initialization.
+In a separate 52-week fit, project the proposed Adam step toward a direction that reduces every well-observed, active gauge loss to first order. Evaluate the actual loss changes using identical incoming states. Across three initializations, the projected step had negative loss changes for 642 current and 596 following gauge-weeks. Each initialization used the same 407 observed gauge-weeks.
 
-### Longer comparisons favor the original optimizer
+### A second check follows four complete passes
 
-Train continuously for four passes and score the following 26 weeks with frozen weights. Across three seeds the correction raised mean normalized loss by 3.5% without dropout and 6.1% with dropout. The count satisfying both targets stayed the same. The [paired trials](verification/regional_review/updates/README.md) used identical initialization and masks within each pair. All dates fell inside the original fitting record.
+Train continuously for four passes and score the following 26 weeks with frozen weights. Across three seeds, the relative difference in mean normalized loss after projecting the step was +3.5% without dropout and +6.1% with dropout. The joint count stayed the same. The [paired trials](verification/regional_review/updates/README.md) used identical initialization and masks within each pair. All dates fell inside the original fitting record.
 
-The regional method retains ordinary Adam and monitors which divides receive a signal. A nonzero derivative indicates an opportunity to learn. Improvement throughout a region must be measured across the full trajectory, including how much water each divide contributes and how reproducible its behavior is.
+The regional trainer uses Adam and monitors access to the loss. A nonzero derivative indicates that the outlet residual depends on the divide’s prediction. Full trajectories quantify how much water each divide contributes and how reproducible its behavior is.
 
 ## Low flows can lose the training signal
 
-A weekly outlet residual can depend on water generated before the first hour of that week. A second constraint comes from the output layer. A negative raw value yields zero runoff after the nonnegative clamp. In that case the residual cannot change that raw value through the local derivative.
+A weekly outlet residual can depend on water generated before the first hour of that week. A second constraint comes from the output layer. A negative raw value yields zero runoff after the nonnegative clamp. The local derivative is zero in that range.
 
-### Two checks separate access to supervision from improvement
+### Two checks measure access to supervision
 
 During training, record whether the derivative of the weekly loss with respect to a divide's local runoff exceeds one hundred-millionth of its largest hourly magnitude anywhere in the current calculation. Require positive runoff at a sensitive hour in a second count. Record the observed gauge depth in weeks without such an hour. The depth belongs to the outlet. To summarize by basin, multiply by each divide's area fraction before adding.
 
-In a separate [frozen pilot reconstruction](verification/regional_review/credit/README.md), evaluate full gauge gradients with dropout disabled. At pass 14, 6.53% of weeks with positive observed depth had no gradient through the local network. Those weeks contributed just 0.12% of the total observed depth. At 09508300, 124 of 193 positive weeks in the lower half of that site's flow distribution lost all signal. The stratified check uses weeks with at least 84 observed hours and orders weeks separately at each site.
+In a separate [frozen pilot reconstruction](verification/regional_review/credit/README.md), evaluate full gauge gradients with dropout disabled. At pass 14, 6.53% of weeks with positive observed depth had a zero gradient through the local network. Those weeks contributed just 0.12% of the total observed depth. At 09508300, 124 of 193 positive weeks in the lower half of that site's flow distribution lost all signal. The stratified check uses weeks with at least 84 observed hours and orders weeks separately at each site.
 
-### Looser clipping produces mixed effects
+### Gradient clipping affects the number of active weeks
 
-Run the first pass with three initializations on CPU. Raise the maximum joint gradient norm from one to five with matching random masks. The number of clipped updates fell from 746 to 115 of 1,566. In the top flow quartile the share of gauge-weeks attached to a clipped update dropped from 75.3% to 11.8%.
+Run the first pass with three initializations on CPU. At gradient norm limits of one and five, 746 and 115 of 1,566 updates were clipped, respectively. The runs used matching random masks. In the top flow quartile, 75.3% and 11.8% of gauge-weeks coincided with a clipped update.
 
-The number of positive gauge-weeks without a gradient rose from 84 to 143 out of 9,654. Frozen fitting loss increased 7.06%. In the following year three of 24 repeated cases qualified with the larger cap, compared with zero under the original cap. Median paired absolute bias increased 5.45 percentage points. The [comparison](verification/regional_review/credit/cap_pairs.csv) covers one pass. It gives limited support for changing the norm limit.
+Among 9,654 positive gauge-weeks, counts without a gradient were 84 and 143 at the two limits. The relative difference in frozen fitting loss was 7.06%. The median paired difference in absolute bias was 5.45 percentage points. The [clipping check](verification/regional_review/credit/cap_pairs.csv) covers the first pass.
 
 > A regional summary weights many high-flow hours. For intermittent outlets, check the number and volume of low-flow periods receiving a gradient as well as performance on storms.
 
@@ -433,13 +433,13 @@ At all eight networks the projected gauge series agreed within 1.3 × 10⁻¹⁶
 
 The [construction](verification/regional_timing/README.md) uses freely specified input hydrographs. Shared LSTM weights restrict which hydrographs are attainable. Independent interior measurements, spatial forcing contrasts and local response checks help distinguish among attainable solutions.
 
-## Spatial rainfall reveals local skill
+## Spatial rainfall tests local responses
 
 The synthetic storage model supplies known pre-channel runoff at every divide. A 52-week fit uses only the eight routed outlets. Evaluate the next 26 weeks at 116 divides. In one experiment all divides in a basin receive the same precipitation. In a second, divide the basin into two equal areas by elevation. Multiply rainfall by 1.8 on one half and 0.2 on the other. Reverse the multipliers between storms after at least 24 dry hours. Average across the boundary divide. Each basin's hourly total stays unchanged.
 
 ### Local response has a common and a spatial part
 
-Subtract the area-weighted mean from each field at every hour. Sum area-weighted squared error in these deviations and divide by the corresponding sum of squared true deviations. Subtract that fraction from one to get spatial skill. Zero means the deviation error matches that from putting an equal depth everywhere. Positive values measure the proportional error reduction relative to that uniform estimate. All predictions in the table use the same kind of weather for fitting and evaluation.
+Subtract the area-weighted mean from each field at every hour. Sum area-weighted squared error in these deviations and divide by the corresponding sum of squared true deviations. Subtract that fraction from one to get spatial skill. Zero means the error energy equals the energy of the true deviations. All predictions in the table use the same kind of weather for fitting and evaluation.
 
 | Rain | Training | Local NSE | Absolute bias | Qualifying | Spatial skill |
 | --- | --- | --- | --- | --- | --- |
@@ -450,15 +450,15 @@ Subtract the area-weighted mean from each field at every hour. Sum area-weighted
 
 *Local efficiency and absolute bias are medians over divides. Spatial skill is the median over eight basins. Scores use the final weights after 100 passes. See the [crossed experiments](verification/regional_trials/spatial_summary.csv) for both weather regimes.*
 
-When rain was shared, assigning the exact basin mean to every divide qualified all 116. Such a forecast supplies zero spatial information. With varying rainfall this control qualified 61. Training with travel recovered spatial differences in seven of eight networks and improved median local NSE. The count with local NSE of at least 0.50 rose from 76 to 83. Of these, 18 and 25 missed the volume threshold, leaving 58 successes in both cases.
+The basin mean alone carries zero spatial information. With varying rainfall and travel in the loss, spatial skill was positive in seven of eight networks. Of the 116 divides, 83 had local NSE of at least 0.50. Twenty-five of those missed the volume threshold, leaving 58 that met both criteria.
 
-> **Meaning for OWP.** An outlet score or even a local NSE dominated by the common response cannot establish that the model puts the right quantity of water in each tributary. Check spatial deviations as well as total volume where local reference data exist.
+> **Spatial evaluation.** The common response can dominate local NSE. Comparing spatial deviations against independent local measurements tests where the model assigns water among tributaries.
 
 ## One group of errors follows the storms
 
-In the spatial rainfall experiment the travel-trained model improved future hourly NSE from pass 1 to pass 100 at 103 of 116 divides. All 13 declines occurred upstream of 08082700. For comparison, the shared-rain experiment improved at all 116. These scores use synthetic runoff during 26 weeks after fitting.
+In the spatial rainfall experiment, 13 of 116 divides had a negative difference in future hourly NSE between passes 100 and 1. All 13 were upstream of 08082700. These scores use synthetic runoff during 26 weeks after fitting. Group membership stays fixed during the storm test.
 
-### Reverse storm placement while keeping basin rainfall fixed
+### Reversing storm placement preserves basin rainfall
 
 Keep the earlier weather and the fitted weights unchanged. For each future hour, replace the local rainfall with twice the basin mean minus that divide's rainfall. The two halves exchange their multipliers. Run the storage equations and the LSTM on this revised weather. Compare pass 100 local predictions to the corresponding synthetic truth under each pattern.
 
@@ -466,11 +466,11 @@ Keep the earlier weather and the fitted weights unchanged. For each future hour,
 
 *Order divides by elevation. The shaded divide spans the area midpoint. In the lower panel, sum squared errors over every 168-hour window. Divide the largest sum by the total over all 26 weeks. Lines pair the same divide before and after reversal.*
 
-In the original group of 13, median local NSE moved from −0.751 to 0.415. The other ten moved from 0.450 to −0.524. In the first group, the worst week accounted for 88% of error at the median. In a separate [reversal of earlier weather alone](verification/regional_trials/storm_swap_divides.csv), the same group still had a median NSE of −0.516. Changing where the same storms fell during evaluation reversed the skill contrast.
+For the group of 13, median local NSE was −0.751 under original forcing and 0.415 after reversal. For the other ten, the values were 0.450 and −0.524. In the first group, the worst week accounted for 88% of error at the median. In a separate [reversal of earlier weather alone](verification/regional_trials/storm_swap_divides.csv), the same group had a median NSE of −0.516. Storm placement concentrated error in the half receiving heavy rain.
 
-## Better peak timing coincided with excess water
+## One storm produced excess runoff
 
-At 02 UTC on April 16, 2010 a 52-hour storm began at 08082700. The basin series supplied 108.70 mm. In the spatial experiment, the lower 12 divides received 195.66 mm each. The upper ten received 21.74 mm and the divide at the boundary received 151.0 mm. This boundary divide is the thirteenth member of the group that lost NSE. During fitting the largest 52-hour totals were 115.74 mm in the lower group and 105.12 mm in the upper group.
+At 02 UTC on April 16, 2010 a 52-hour storm began at 08082700. The basin series supplied 108.70 mm. In the spatial experiment, the lower 12 divides received 195.66 mm each. The upper ten received 21.74 mm and the divide at the boundary received 151.0 mm. This boundary divide is the thirteenth member of the group on page A23. During fitting the largest 52-hour totals were 115.74 mm in the lower group and 105.12 mm in the upper group.
 
 ### A single storm tests the learned local response
 
@@ -487,13 +487,13 @@ Take the maximum local rate and the total generated depth during the 168 hours b
 
 *All peak rates are in mm/h and depths in mm. These values are local runoff before channel travel. A negative lag means early.*
 
-The [event experiment](verification/regional_trials/april_event.csv) reproduced the excess response in both groups. The storm week accounted for a median 88% and 93% of squared error over 26 weeks at the two heavy-rain locations at pass 100. Both forecasts improved timing while amplifying a storm outside the local fitted range.
+The [event experiment](verification/regional_trials/april_event.csv) reproduced the excess response in both groups. The storm week accounted for a median 88% and 93% of squared error over 26 weeks at the two heavy-rain locations at pass 100. The median peak lag was within one hour of zero at both locations.
 
 The actual hourly distribution of rain within this watershed is unknown here. This intervention uses controlled rainfall contrasts and a deterministic runoff model. It establishes a failure mechanism that can be tested with independent storm observations.
 
 ## Added rain can change months of runoff
 
-Begin four separate simulations at midnight UTC on October 1, January 1, April 1 and July 1 of WY2012. Duplicate the uninterrupted LSTM state at each date. Add 2 mm per hour to the first six hours in one copy. Keep the temperature and all later weather identical. For each divide, sum the hourly difference in generated depths over 90 days. This tests the LSTM before routing, with no streamflow observations in the calculation.
+Begin four separate simulations at midnight UTC on October 1, January 1, April 1 and July 1 of WY2012. Duplicate the uninterrupted LSTM state at each date. Add 2 mm per hour to the first six hours in one copy. Keep the temperature and all later weather identical. For each divide, sum the hourly difference in generated depths over 90 days. This tests the LSTM response before routing.
 
 ### Most responses fall within the screening band
 
@@ -511,9 +511,9 @@ The screening band extends from −0.6 to 12.6 mm, allowing 5% of the 12 mm inte
 
 *The v10 runs use all 41 sources. Pilot rows combine the two source panels at fixed final weights and seed 101. Counts weight a large network more strongly because it contains more divides.*
 
-At pass 162, 65 of 164 basin-dates had a flagged divide. Only 17 had a flagged basin total. The median basin increment was 2.82 mm. It ranged from −2.82 to 28.12 mm. For the decade pilots the median was 2.20 mm at the fitting basins and 3.18 mm at the probes. Across both panels the count below −0.6 mm fell from 24 to one. The count above 12.6 mm increased from 255 to 375.
+At pass 162, 65 of 164 basin-dates had a flagged divide. Seventeen had a flagged basin total. The median basin increment was 2.82 mm. It ranged from −2.82 to 28.12 mm. For the decade pilots the median was 2.20 mm at the fitting basins and 3.18 mm at the probes. Across both panels one divide case fell below −0.6 mm and 375 exceeded 12.6 mm in those pilots.
 
-Runoff over a finite interval can include earlier storage and a change in the fraction of subsequent rain released. The [interventions](verification/regional_trials/pulse_check.py) identify sensitivity worth inspecting. They provide no independent water-balance equation for the LSTM.
+Runoff over a finite interval can include earlier storage and a change in the fraction of subsequent rain released. The [interventions](verification/regional_trials/pulse_check.py) measure how simulated generation responds to a prescribed precipitation change.
 
 ## A single fit amplified later storms
 
@@ -525,17 +525,17 @@ The largest 90-day basin response in the short pilots occurred on the Green Rive
 
 ### The effect depends on later inputs and initial weights
 
-At seed 101 the short fit produced an additional 7.34 mm in seven days, 35.03 mm in 30 days and 109.74 mm in 90 days. Removing later rain reduced the 90-day response to 23.22 mm. The original forcing contained 633.1 mm over 183 days. The 86.52 mm difference quantifies the interaction with later precipitation. It cannot identify the source of each millimetre released.
+At seed 101 the short fit produced an additional 7.34 mm in seven days, 35.03 mm in 30 days and 109.74 mm in 90 days. Removing later rain reduced the 90-day response to 23.22 mm. The original forcing contained 633.1 mm over 183 days. The 86.52 mm difference quantifies the interaction with later precipitation.
 
 At the other two seeds, the 90-day increments were 2.82 and 9.15 mm. The three decade fits gave 3.04, 10.45 and 5.44 mm. These [replays](verification/regional_trials/pulse_path.csv) illustrate one extreme selected after screening. They show that a long-lived state can amplify an input perturbation enough to alter runoff from later storms.
 
 ## Horse Creek exposes an input conflict
 
-The network above 02297310 contains the interior station 02297155 on Horse Creek. Its ten upstream divides drain 107.2 km², 18.82% of the modeled basin. A separate gauge measures this branch, which contributes directly to the downstream fitting target. Only the downstream record entered the 12-gauge panel fit. The decade model at pass 14 gave interior NSE −0.092 in WY2012. Replacing every local runoff series by the basin's hourly mean depth gave −0.093 after routing. The observations give little evidence of a benefit from the learned spatial pattern at that location.
+The network above 02297310 contains the interior station 02297155 on Horse Creek. Its ten upstream divides drain 107.2 km², 18.82% of the modeled basin. A separate gauge measures this branch, which contributes directly to the downstream fitting target. Only the downstream record entered the 12-gauge panel fit. The decade model at pass 14 gave interior NSE −0.092 in WY2012. With a uniform depth equal to the basin’s hourly mean the interior NSE was −0.093. The station had little sensitivity to this redistribution.
 
-### The two rain series cannot both describe these areas
+### The two rain series imply negative local rainfall
 
-If the outer basin receives mean depth P and the branch receives B, the remaining area must receive (P − 0.1882 B) / 0.8118. That value was negative in 229 hours of WY2012 using AORC. In 205 of the branch's 429 wet hours, the outer basin reported zero rain. Even allowing 0.05 mm rounding in each series, 161 hours remained inconsistent. Enforcing the outer hourly totals would remove 43.3% of recorded branch precipitation, or at least 38.2% with rounding. This checks the area-mean interpretation for these boundaries. It cannot locate the source of the discrepancy.
+If the outer basin receives mean depth P and the branch receives B, the remaining area must receive (P − 0.1882 B) / 0.8118. That value was negative in 229 hours of WY2012 using AORC. In 205 of the branch's 429 wet hours, the outer basin reported zero rain. Even allowing 0.05 mm rounding in each series, 161 hours remained inconsistent. Enforcing the outer hourly totals would remove 43.3% of recorded branch precipitation, or at least 38.2% with rounding. The discrepancy concerns the area means defined by these boundaries.
 
 ### Changing rainfall alters both forecasts
 
@@ -554,7 +554,7 @@ The second row changes hourly basin totals. Spreading those new totals uniformly
 
 For each of the 33 watersheds, take the terminal decade fit at seed 101. At every hour preserve the entire basin's generated volume. In the uniform control give each divide the basin-average depth. In the reflection control, line up the divides by average travel time at 0.1 mm/h. Assign them intervals proportional to their area, then reverse the line. A divide receives the average depth over its interval after reversal. This exchanges water between slower and faster paths, including divides with unequal areas.
 
-Run the full nonlinear channel from the beginning of each history. Sum the absolute changes in hourly volume across divides or at the outlet, then divide by the corresponding original total volume. These sums use every hour. NSE uses observed hours only. The final column subtracts control NSE from learned NSE at each station. A positive value favors the learned placement.
+Run the full nonlinear channel from the beginning of each history. Sum the absolute changes in hourly volume across divides or at the outlet, then divide by the corresponding original total volume. These sums use every hour. NSE uses observed hours only. The final column subtracts the NSE under redistribution from the original NSE at each station.
 
 | WY2012 group | Control | Local change | Outlet change | NSE difference |
 | --- | --- | --- | --- | --- |
@@ -567,11 +567,11 @@ Run the full nonlinear channel from the beginning of each history. Sum the absol
 
 ### Every qualification survived both changes
 
-For reflection, learned placement improved outlet NSE at nine of 20 fitting sites and five of 13 probes. Individual differences could be large. At 11176400, reflection changed local generation by 111.1% and outlet flow by 37.2%. NSE declined from −3.34 to −3.78. Both predictions missed the target.
+For reflection, the sign of the NSE difference was positive at nine of 20 fitting sites and five of 13 probes. At 11176400, reflection changed local generation by 111.1% and outlet flow by 37.2%. The original and reflected series gave NSE −3.34 and −3.78, respectively.
 
-The [first panel](verification/regional_trials/placement_pilot.csv) and [second panel](verification/regional_trials/placement_confirm.csv) also retained every qualification on fitting dates and across the two extra seeds on the first panel. A gauge supplies strong evidence about the total water passing that location. Local measurements are needed to distinguish patterns with similar routed flow.
+The [first panel](verification/regional_trials/placement_pilot.csv) retained every qualification on fitting dates and across two extra seeds. The [second panel](verification/regional_trials/placement_confirm.csv) also retained every fitting qualification. Gauge flow constrains the total water passing that location. Local measurements help distinguish patterns with similar routed flow.
 
-## Longer histories improve repeatability
+## Local runoff varies across initializations
 
 For each pair of seeds, compare hourly local depths at matching divides over all of WY2012. Multiply absolute differences by divide area, sum over space and time, then divide by the mean of the two generated volumes. Separately compare routed discharge with the analogous calculation at each gauge. Take the median of three seed pairs at a station before computing the median across stations.
 
@@ -586,53 +586,55 @@ Spatial agreement is the cosine between the two models' hourly deviations from t
 
 ### Some apparently stable hydrographs hide spatial disagreement
 
-At 03455500 the decade fit reduced the median outlet difference to 14.8%. Local rates still differed by 30.3%. After removing the hourly basin mean, spatial deviations accounted for 73.7% of the squared local difference. This decomposition separates common changes from compensating changes within the basin.
+At 03455500 the decade fit gave a median outlet difference of 14.8%. Local rates differed by 30.3%. After removing the hourly basin mean, spatial deviations accounted for 73.7% of the squared local difference. This decomposition separates common changes from compensating changes within the basin.
 
 At 03456500, one of the four probes, the paired annual deviations across divides had a median cosine of −0.350. Two seed pairs had negative cosines. The third had a cosine of +0.903. The median outlet difference across all three pairs was 15.7%. The annual and hourly calculations answer different questions because storm-by-storm deviations can cancel over the year.
 
-The [per-gauge measurements](verification/regional_trials/stability_gauges.csv) cover final passes rather than selected exports. The decade fits showed lower group medians of local and outlet variation across seeds. Seeds change both initialization and dropout. The training gauges received a longer history during replay as well as fitting. All probes have the same December 2008 start. Measurements within a network would be needed to tell which local pattern is closest to the true response.
+The [per-gauge measurements](verification/regional_trials/stability_gauges.csv) use the final pass of each run. Seeds change both initialization and dropout. The training gauges have different durations of replay as well as fitting. All probes have the same December 2008 start. Measurements within a network would be needed to identify the local runoff response.
 
-## Hourly NSE rose at 28 of 33 gauges
+## History tests use a common set of gauges
 
-Use the screening travel curves and train for 51 passes over the short record or 14 over the decade. This gives 7,344 and 7,308 updates respectively. Use the last weights without selecting on performance. Replay all local and channel history. The two panels fit separate models. Each probe starts in December 2008 in both treatments. Use the common seed 101 for one pair per gauge.
+Use the screening travel curves and train for 51 passes over the short record or 14 over the decade. This gives 7,344 and 7,308 updates respectively. Keep the weights at the final pass. Replay all local and channel history. The two panels fit separate models. Each probe starts in December 2008 in both treatments. Use the common seed 101 for one pair per gauge.
 
-![Paired efficiency at constant update budget](verification/regional_report/endpoints.png)
+![Station NSE under two fitting histories at a fixed update budget](verification/regional_report/endpoints.png)
 
-*Each point uses the same observed WY2012 hours on both axes. Tick labels show NSE at positions 1 / (2 − NSE), which keeps very negative values visible. Points above the diagonal improve. Dashed lines mark NSE of 0.50. Teal points also meet the volume criterion in the decade fit.*
+*Each point uses the same observed WY2012 hours on both axes. Tick labels show NSE at positions 1 / (2 − NSE), which keeps very negative values visible. The diagonal marks equal scores. Dashed lines mark NSE of 0.50. Teal marks sites meeting both criteria in the decade fit.*
 
-| Group | Improved NSE | Smaller absolute bias | Median NSE | Both targets |
+| Decade fit | Sites | Median absolute bias | Median NSE | Both targets |
 | --- | --- | --- | --- | --- |
-| Fitting basins | 17 / 20 | 13 / 20 | 0.268 to 0.528 | 3 to 9 |
-| Probe basins | 11 / 13 | 8 / 13 | 0.158 to 0.250 | 1 to 5 |
+| Fitting basins | 20 | 19.1% | 0.528 | 9 |
+| Probe basins | 13 | 51.0% | 0.250 | 5 |
 
-In the second panel, seven of nine probes improved. The median still fell from −0.130 to −0.363. The middle station changed from 02296500 to 04224775, which improved from −2.688 to −0.363. Median paired change in this group was +0.150. The [station table](verification/regional_report/endpoints.csv) preserves both values.
+The [station table](verification/regional_report/endpoints.csv) preserves both scores at each gauge. For the nine probes in the second panel, the station at the median was 02296500 for the short history and 04224775 for the decade history. A group median can represent different stations across runs.
 
 ## Probe volume errors remain large
 
-In the 13 spatial probes, median absolute bias was 51.7% after the short fit and 51.0% after the long fit. The median of the paired changes was −13.1 percentage points. The statistic obtained by pairing basins before taking a median describes changes at the same sites. Differences of separate group medians describe a change in the center of the distribution.
+In the 13 spatial probes, median absolute bias was 51.0% for the decade fit. The same two disjoint panels supplied 20 familiar stations and 13 probes. Gauge counts by hydrologic region describe how many observations each region contributes to the station summaries.
 
-### The paired comparison varies across regions
+### Eight regions contribute to each group
 
-Keep both forecasts and measurements at each gauge together. Draw eight hydrologic regions with replacement and include all their gauges each time a region is drawn. Repeat 20,000 times separately for the two groups at seed 101. The [central 95% ranges](verification/regional_report/composition.csv) describe sensitivity to regional composition in this one year.
+Group the archived station rows by two-digit hydrologic unit code. Count stations meeting both criteria within each region and divide by the number evaluated there. Use the fixed decade fit with seed 101. Each entry gives the numerator and denominator for WY2012.
 
-| Metric for decade minus short fit | Training basins | Probes |
+| Hydrologic region | Fitting basins | Probes |
 | --- | --- | --- |
-| Median paired NSE change | +0.176 | +0.116 |
-| Regional range | +0.097 to +0.531 | +0.036 to +0.202 |
-| Median change in absolute bias | −6.3 points | −13.1 points |
-| Regional range | −9.8 to −0.6 | −31.5 to +15.0 |
-| Fraction qualifying | +30.0 points | +30.8 points |
-| Regional range | +14.3 to +53.3 | +10.0 to +46.7 |
+| 01 | 2 / 3 | 1 / 2 |
+| 03 | 0 / 4 | 1 / 2 |
+| 04 | 2 / 2 | 0 / 1 |
+| 05 | 1 / 1 | 1 / 2 |
+| 06 | 1 / 1 | 2 / 2 |
+| 12 | 1 / 3 | 0 / 1 |
+| 15 | 0 / 3 | 0 / 1 |
+| 18 | 2 / 3 | 0 / 2 |
 
-### Repeated initializations give related evidence
+### Repeated runs share the same observations
 
-Three independent seeds on the first panel gave 24 paired results for the eight training basins. The longer fit improved NSE in 19 and absolute bias in 14. The number meeting both targets rose from one to eleven. For four probes the corresponding counts were eleven and seven improvements in twelve comparisons. Three qualified after short fitting and five after long fitting.
+The [regional composition check](verification/regional_report/composition.csv) resamples the eight regions with replacement 20,000 times, including all gauges each time a region is drawn. A single station can supply the entire contribution of one region in a group.
 
-The five-minute comparison channel produced the same counts of improved NSE for those training basins and probes. The number meeting both criteria rose from two to eleven at the training basins and from three to five at the probes. The two channel methods agree on the direction of the aggregate change. The repeated scores share observations. They represent eight training basins and four probes.
+With three seeds on the first panel, 11 of 24 fitting cases and five of 12 probe cases met both criteria under the decade fit. The repeated scores represent eight fitting basins and four probes. All three runs use the same weather and discharge observations.
 
 ## Two dry probes have large volume errors
 
-For each probe, pair WY2012 with each of the previous ten water years on the same month, day and UTC hour. Exclude February 29 and require observed discharge in both years. Weight each matched WY2012 hour equally, dividing its historical weight across available reference years. The pilots used no probe discharge for fitting. This retrospective comparison uses the frozen terminal forecasts.
+For each probe, pair WY2012 with each of the previous ten water years on the same month, day and UTC hour. Exclude February 29 and require observed discharge in both years. Weight each matched WY2012 hour equally, dividing its historical weight across available reference years. The pilots fit source gauges only. This retrospective comparison uses the frozen terminal forecasts.
 
 All 13 gauges produced less water in WY2012 than their historical means on matched hours. The median ratios were 0.89 for precipitation and 0.80 for observed runoff. Only two stations had less runoff than in every earlier paired year.
 
@@ -653,9 +655,9 @@ At Sycamore Creek (09510200), missing discharge spans 159 mm of precipitation, 4
 
 Runoff divided by precipitation at San Lorenzo ranged from 0.005 to 0.055 across previous paired years. The corresponding decade fitting ratios at the 12 training stations spanned 0.098 to 0.688. The model produced 0.123 at San Lorenzo versus 0.0076 observed. Across the full set of 13 probes only six predicted ratios moved closer to the fitting median than the observed values. The [individual records](verification/regional_inputs/probes/README.md) show why this explanation applies unevenly.
 
-## More warm-up left probe decisions unchanged
+## Initial weather affects early predictions
 
-The formal spatial run has 31 days of warm-up before the first reported hour in January 2009. The development probes have 34 months of weather before the first scored hour in October 2011. That short history could disadvantage a model trained with a full year of warm-up and continuous state carry. The following comparison measures the effect of adding more than eight years of initial conditions.
+The formal CAMELS spatial run has 31 days of warm-up before the first reported hour in January 2009. The development probes have 34 months of weather before the first scored hour in October 2011. This check varies the duration of initial weather by more than eight years while holding the trained weights fixed.
 
 ### Earlier weather changes the first forecasts
 
@@ -672,7 +674,7 @@ For each of the 13 probes, keep the decade model at pass 14 and seed 101. Initia
 
 Percent changes can grow in a low-flow week while the absolute differences shrink. Two gauges still differed by more than 1% during the week starting January 1, 2010.
 
-### Later probe errors survive the longer initialization
+### Both starts give the same WY2012 classifications
 
 By WY2012, the largest absolute outlet difference was 0.032 mm over the entire year at 11151300. This station's volume bias changed from +1,523% to +1,522%. All 13 [joint decisions](verification/regional_trials/probe_memory.csv) agreed between initializations. The first months deserve separate attention when using the full-period scores. In the later year these weights retained little influence from the weather before December 2008.
 
@@ -680,7 +682,7 @@ By WY2012, the largest absolute outlet difference was 0.032 mm over the entire y
 
 For a retrospective hindcast, change the last fitting date to September 30, 2008. Fit eight gauges at each of three initializations. Both histories have one full year of initialization. The shorter record starts fitting in January 2006 and runs 51 passes. The extended record starts fitting in October 2001 and runs 20 passes. This gives 7,344 and 7,320 updates respectively. Freeze the last weights and continue both the LSTM and nonlinear channel through September 2012. The four additional gauges use a common January 2005 start.
 
-### Known locations benefited most in the first two years
+### Eight fitting gauges contribute 24 records a year
 
 | Water year | Short NSE | Extended NSE | Short qualify | Extended qualify | Extended absolute bias |
 | --- | --- | --- | --- | --- | --- |
@@ -691,11 +693,11 @@ For a retrospective hindcast, change the last fitting date to September 30, 2008
 
 *Each year has eight training gauges at three seeds. Columns give median NSE, counts meeting both targets and median absolute bias. Each model uses the same weights throughout these four years.*
 
-NSE improved in 59 of 96 paired gauge-year-seed comparisons. Absolute bias declined in 61. The joint count went from 28 to 30. The extended fit gained 15 successes and lost 13.
+Across the 96 gauge-year-seed records, 30 met both targets in the extended fit. The number in any one year ranged from four to 12. A year contributes repeated weather at each of the eight locations.
 
-### Spatial transfer weakened in this experiment
+### Four spatial probes contribute 48 records
 
-At the four probes, NSE improved in 19 of 48 comparisons. Median paired change was −0.055. Absolute bias improved in 28. The joint count declined from nine to five. All six lost successes came from 03456500, and both gains came from 03364500.
+Five of 48 records met both criteria in the extended fit. Changing the fit duration altered the joint classification at two probes, 03456500 and 03364500. This test samples four different sequences of storms at each probe.
 
 The [forecast records](verification/regional_trials/hindcast_sv.csv) cover one fitting cutoff. The four years reuse the same fitted models and the three seeds reuse the same weather. This check shows how much an inference from a single evaluation year can depend on the training dates and station sample.
 
@@ -718,35 +720,35 @@ For each observed hour, take the mean of the three independently simulated outle
 
 *Seed variation is the median share across gauge-years. The last column counts gauge-years where all three signed volume errors agreed. The 2008 fits supply four subsequent years. The 2011 fits supply one. All models in this table use the first panel.*
 
-### Averaging gives mixed results at the probes
+### Mean local runoff gives a separate trajectory
 
-Average hourly depth across the three models at each divide before routing. Start the complete nonlinear calculation from the beginning of each archive. In the 2008 extended fits the combined result qualified at just one of 16 probe-years. Three individual models together qualified five times in 48 attempts. For the 2011 decade fit the combined result qualified at two of four probes, compared with five of twelve individual attempts.
+Average hourly depth across the three initializations at each divide before routing. Start the complete nonlinear calculation from the beginning of each archive. The mean local runoff trajectory met both criteria in one of 16 probe-years for the 2008 extended fits and two of four probes for the 2011 decade fit.
 
-The [decomposition](verification/regional_trials/seed_error.csv) isolates differences across these fits. The remaining error can include input error, hydrologic response, channel assumptions and uncertainty in measured discharge. The three seeds characterize the observed variation. Achievable skill with a different training method remains open.
+The [decomposition](verification/regional_trials/seed_error.csv) isolates variation across initializations. The remaining error can include input error, hydrologic response, channel assumptions and uncertainty in measured discharge. The three seeds characterize variation within each set of fitted models.
 
-## More passes improved fitting and lost validation skill
+## Schedule tests reuse the same eight gauges
 
-For the first panel, use the same decade of fitting and seed 101. Vary the length of the cosine learning rate schedule. Take the last model in each schedule and evaluate with the same three-level projection used during training. At 14 passes the median fitting NSE reached 0.680. At 28 it rose to 0.800. Validation NSE fell from 0.568 to 0.359, median absolute bias grew from 20.7% to 57.9%, and the number qualifying fell from four to two. The 28-pass schedule had its best joint result at pass 21 with three successes. These are separate schedules from initialization.
+For the first panel, use the same decade of fitting and seed 101. Vary the length of the cosine learning rate schedule. Evaluate the last model in each schedule with the three-level projection used during training. At 14 passes the median fitting NSE was 0.680 and validation NSE was 0.568. At 28 passes the respective medians were 0.800 and 0.359. These are separate schedules from initialization.
 
-### Model choice also depends on the water volume
+### The projection and channel have distinct roles
 
-For each trial below, choose the checkpoint on the eight sources using the joint objective with projected flow. Then score that checkpoint on the same sources with nonlinear hydraulics. All selected models in the table finished at 14 passes.
+In each sensitivity test, use projected flow on the eight sources to select a checkpoint by the joint rule. Score that checkpoint on the same sources with nonlinear hydraulics. All seven runs selected pass 14. The table describes the settings varied in these historical runs.
 
-| Training change | WY2012 NSE | Absolute bias | Qualifying |
-| --- | --- | --- | --- |
-| Regional screening baseline | 0.544 | 20.7% | 4 |
-| Shuffled windows, cached states | 0.631 | 33.8% | 2 |
-| Remove dropout | 0.453 | 34.8% | 2 |
-| Reduce scale offset to 0.01 mm/h | 0.515 | 34.6% | 2 |
-| Smaller offset and weekly volume penalty | 0.662 | 26.7% | 2 |
-| Double the preceding history to 672 h | 0.446 | 34.6% | 1 |
-| Alternate AORC and NLDAS rainfall | 0.430 | 43.2% | 2 |
+| Check | Setting |
+| --- | --- |
+| Calendar | Chronological, with persistent state |
+| State access | Shuffled windows with cached states |
+| Regularization | Dropout disabled |
+| Residual weight | Scale offset of 0.01 mm/h |
+| Volume | Same offset with a weekly volume penalty |
+| Credit interval | 672 preceding hours |
+| Rainfall | Alternating AORC and NLDAS inputs |
 
-*All LSTM histories were continuous at inference. The first row includes the entire channel history. The other screens used the preceding 90 days for channel initialization. In 66 comparisons across four fits evaluated with both initializations, no qualification changed.*
+*All LSTM histories were continuous at inference. The calendar run includes the entire channel history. Other screens used 90 days of channel initialization. All 66 decisions across four fits agreed between initializations.*
 
-In the second panel, doubled history and alternate rainfall each added one qualifying gauge, going from five to six of twelve. These [screening trials](verification/regional_trials/README.md) reuse stations and a validation year. Their results support keeping a single baseline and checking the frozen weights with the complete channel.
+The [screening records](verification/regional_trials/README.md) reuse stations and a validation year. In these checks, median routed NSE ranged from 0.430 to 0.662, median absolute bias from 20.7% to 43.2%, and the number meeting both criteria from one to four of eight. The regional procedure evaluates each candidate with a full channel replay.
 
-## A common multiplier increased later volume errors
+## Scaling depth also affects travel
 
 Depth errors can arise from a shared scale error in the output layer. Test that possibility by multiplying all generated runoff by one positive factor. Use the eight fitting stations at seed 101 after 14 passes. Keep all local time patterns and relative spatial differences intact.
 
@@ -764,63 +766,63 @@ For a second estimate add the product of each station's mean x and mean y to the
 
 *Bias columns give station medians. The model and projection remain unchanged apart from the stated depth multiplier.*
 
-Both [corrections](verification/regional_trials/gain_check.csv) increased water production by about one fifth. At the four spatial probes the number qualifying fell from two to zero in each case. The unadjusted LSTM output goes to the channel for all deployment comparisons.
+The [scale test](verification/regional_trials/gain_check.csv) changed water production by about one fifth. The count meeting both criteria was zero at the four spatial probes with either fitted multiplier. Deployment uses the LSTM depths in mm/h with a multiplier of 1.000.
 
-## Distributed and lumped results depend on history
+## Observation masks define the scored hours
 
-Give the lumped LSTM one weather record per gauge and one pair of terrain values formed by area-weighting all upstream divides. Compute its input means and standard deviations on the fitting record, with one row per gauge. Predict gauge depth directly. Keep the architecture, four predictor types, optimizer, residual scaling, station roles, dates and update budget of each distributed run. The distributed model carries one state pair per divide and its predictions enter the full channel. Both use frozen CPU inference and the December 2008 start at probes.
+The distributed model carries one state pair per divide and supplies generated depth to the full channel. In this coverage check, use frozen CPU inference and the December 2008 start at probes. Select the distributed columns from the [historical archive](verification/regional_trials/lumped_pairs.csv). Use the two disjoint panels at seed 101. Take the final weights in each schedule.
 
-### Paired results at the final update
+### Matching gauges have identical WY2012 coverage
 
-| History | Locations | Lumped NSE | Distributed NSE | Lumped qualify | Distributed qualify |
+| History | Locations | Paired hours | Median NSE | Absolute bias | Qualify |
 | --- | --- | --- | --- | --- | --- |
-| Short | Fitting years | 0.828 | 0.789 | 16 / 20 | 17 / 20 |
-| Short | WY2012 known | 0.277 | 0.268 | 4 / 20 | 3 / 20 |
-| Short | WY2012 probes | 0.286 | 0.158 | 1 / 13 | 1 / 13 |
-| Decade | Fitting years | 0.665 | 0.658 | 14 / 20 | 13 / 20 |
-| Decade | WY2012 known | 0.510 | 0.528 | 7 / 20 | 9 / 20 |
-| Decade | WY2012 probes | 0.132 | 0.250 | 3 / 13 | 5 / 13 |
+| Short | Fitting years | 444,474 | 0.789 | 5.4% | 17 / 20 |
+| Short | WY2012 known | 163,196 | 0.268 | 23.9% | 3 / 20 |
+| Short | WY2012 probes | 106,065 | 0.158 | 51.7% | 1 / 13 |
+| Decade | Fitting years | 1,561,383 | 0.658 | 15.9% | 13 / 20 |
+| Decade | WY2012 known | 163,196 | 0.528 | 19.1% | 9 / 20 |
+| Decade | WY2012 probes | 106,065 | 0.250 | 51.0% | 5 / 13 |
 
-*Use the two disjoint panels at seed 101. Compute NSE at every gauge, then take the median over gauges. Counts use both criteria. These matched experiments compare the original screening fits at fixed endpoints.*
+*Sum the valid hourly pairs across stations in each row. Compute NSE and absolute volume bias separately at each station, then take the median over stations. Counts require both criteria at the same station.*
 
-With the decade history, distributed forecasts improved NSE over lumped forecasts at eight of 20 known outlets and nine of 13 probes. At the probes, median absolute bias was 51.0% for distributed and 34.6% for lumped. The distributed method improved bias at only six.
+Each WY2012 record has up to 8,784 hours per gauge. The fitting stations contributed measurements in 163,196 of 175,680 possible gauge-hours. The probes contributed 106,065 of 114,192 possible gauge-hours. Missing observations leave a gap in the error calculation while weather continues to drive the recurrent state.
 
-Across three seeds on the first panel, the decade fit qualified in 11 of 24 known cases for distributed versus six for lumped. The [paired scores](verification/regional_trials/lumped_pairs.csv) compare complete prediction systems. Several ingredients change together, including input scaling, terrain resolution and explicit travel. The comparison below isolates the loss calculation.
+The station summaries weight each gauge once. A station with gaps contributes a score on its measured hours. Observed-hour coverage can be especially relevant when an event coincides with a long gap, as at Sycamore Creek on page A32.
 
-## Training with travel brings routed storms earlier
+## The timing test measures channel delay
 
 Fit two distributed LSTMs with the same initial weights, labels, divide rows, weather, recurrent history and optimizer. In one loss compare the instantaneous upstream area mean directly to the observations. In the other apply the three-level travel projection. Hold the update count at 7,308. Freeze each model, then route the generated water once through the full channel from the start of the archive.
 
 ![Difference in routed WY2012 timing when the training loss includes travel](verification/regional_report/timing.png)
 
-*Each line connects two WY2012 forecasts at one gauge for seed 101. Order gauges by lag for the instantaneous loss. Shift predictions by each integer offset within ±24 hours and maximize correlation on common interior observed hours. Positive means late. A move closer to zero improves timing. The −24 h value at 09512280 reaches the search boundary.*
+*Each line connects two WY2012 forecasts at one gauge for seed 101. Order gauges by lag for the instantaneous loss. Shift predictions by each integer offset within ±24 hours and maximize correlation on common interior observed hours. Positive means late. The −24 h value at 09512280 reaches the search boundary.*
 
-The median signed lag at known outlets moved from +6.5 to +1 hour. It moved from +6 to +1 hour at probes. Absolute timing error declined at 15 of 20 known outlets and ten of 13 probes.
+For the instantaneous and travel losses, median signed lags at known outlets were +6.5 and +1 hour respectively. The corresponding probe medians were +6 and +1 hour. These offsets include the hydraulic delay in the final replay.
 
-At 09512280 the shift from the negative boundary to +4 hours coincided with NSE falling from −23.85 to −90.51. A lag compares timing after centering the series and scaling by its variation. A forecast can improve on that measure while generating far too much water.
+At 09512280 the travel loss gave a +4 hour lag and NSE of −90.51. Correlation measures alignment after centering and scaling each series. A lag near zero can accompany large volume errors.
 
-## Both channels recover a timing benefit
+## Two channels test timing sensitivity
 
-Use the same paired local runoff outputs from the two training objectives. Route both sets independently with the nonlinear channel and the five-minute Muskingum–Cunge channel. Compute the change in absolute correlation lag, hourly NSE and qualification for each station. The table gives the median paired change in NSE obtained by including travel during training. Counts use WY2012 and seed 101.
+Route the same local runoff from the travel loss independently with the nonlinear channel and the five-minute Muskingum–Cunge channel. Compute signed lag, hourly NSE and qualification at each station. Each row reports the median lag, median NSE and joint count for WY2012 at seed 101.
 
-| Outlets | Channel | Better timing | Higher NSE | NSE change | Joint count |
-| --- | --- | --- | --- | --- | --- |
-| 20 known | Nonlinear | 15 | 12 | +0.069 | 4 to 9 |
-| 20 known | Five-minute | 15 | 12 | +0.068 | 4 to 9 |
-| 13 probes | Nonlinear | 10 | 6 | −0.036 | 2 to 5 |
-| 13 probes | Five-minute | 9 | 6 | −0.030 | 2 to 4 |
+| Outlets | Channel | Median lag | Median NSE | Joint count |
+| --- | --- | --- | --- | --- |
+| 20 known | Nonlinear | +1 h | 0.528 | 9 / 20 |
+| 20 known | Five-minute | 0 h | 0.529 | 9 / 20 |
+| 13 probes | Nonlinear | +1 h | 0.250 | 5 / 13 |
+| 13 probes | Five-minute | +1 h | 0.250 | 4 / 13 |
 
-### Earlier generation accounts for travel
+### Local runoff precedes outlet discharge
 
-For the twenty known stations, the median lag of local generation against observed discharge in fitting went from zero to −6.5 hours. With nonlinear routing it went from +4 hours to zero. These [paired comparisons](verification/regional_trials/transport_summary.csv) hold the network architecture and optimizer fixed. They support the diagnosis that direct fitting makes the rainfall–runoff model absorb part of the observed delay.
+At the twenty known stations, the median lag of local generation relative to observed discharge during fitting was −6.5 hours. After nonlinear routing the median was zero. The [timing records](verification/regional_trials/transport_summary.csv) hold network architecture and optimizer fixed. Local generation and routed flow represent different points along the water path.
 
-On the first panel with three seeds the known WY2012 records qualified in 4 of 24 cases after instantaneous fitting and 11 of 24 with travel. Both routers gave those counts. Timing improved in 19 cases and NSE in 17. These are repeated runs at eight sites.
+In the first panel with three seeds, both channels gave 11 qualifying WY2012 records out of 24 at familiar gauges. This count includes repeated runs at eight sites.
 
-### Spatial skill depends on which stations gain
+### Median scores and joint counts summarize different quantities
 
-The nonlinear probe median NSE rose from 0.138 to 0.250. The median within-station change was negative because seven stations lost NSE. Three gained qualification and none lost it. Median absolute bias increased by 0.66 percentage points on paired records. The exact receiving channel remains to be tested.
+The probe medians round to the same NSE under each channel. The joint count also depends on the absolute bias at each location. These sensitivity checks cover the two specified channel implementations. The operational receiving channel requires its own verification.
 
-## Slower initial gates improved fitting NSE
+## State retention depends on initial gates
 
 Both training procedures carry hidden and cell states throughout the same decade. The standard model initializes each forget bias to three. In the comparison, assign 63 of the 126 cells nominal time scales τ spaced logarithmically from 24 to 13,140 hours. Set their forget biases to log(τ − 1) and input biases to the opposite value. With zero input and recurrent contributions the initial forget fraction is 1 − 1 / τ. During training, weather, recurrent inputs and changing weights control the actual memory.
 
@@ -836,13 +838,13 @@ At the final pass, repeat the [state reset test](verification/regional_trials/re
 | Day 730 | <0.00001% | 0.69% | 1 | 10 |
 | Day 1,000 | <0.00001% | 0.05% | 0 | 4 |
 
-### More outlets met both targets with standard gates
+### Retention and outlet error have separate measures
 
-At the same 7,308 updates, the slower initialization improved fitting NSE at 18 of 20 outlets. Median fitting NSE rose from 0.658 to 0.734. Joint qualifications rose from 13 to 15. In WY2012, the count fell from nine to seven at familiar stations and from five to three at the probes. Slower gates improved NSE at 12 of 20 familiar outlets and four of 13 probes. Absolute bias fell at nine probes.
+At 7,308 updates, the initialization with a range of time scales yielded median fitting NSE 0.734. Fifteen of 20 fitting stations met both criteria. In WY2012, seven of 20 familiar stations and three of 13 probes qualified. The reset test measures dependence on earlier inputs at the same weights.
 
-Across three seeds of the eight-station panel, slower gates raised fitting qualifications from 15 to 20 of 24. In WY2012 they fell from 11 to eight. The [paired trials](verification/regional_trials/gates_summary.csv) support continuous state with standard initialization. A longer measurable influence from earlier weather can preserve errors as well as useful storage information.
+The [gate experiments](verification/regional_trials/gates_summary.csv) also include three seeds for the eight-station panel. With the range of initial time scales, 20 of 24 records qualified in fitting and eight in WY2012. State dependence can carry earlier errors as well as storage information.
 
-## The full pilot selected pass 14
+## The eight-gauge CAMELS pilot selected pass 14
 
 The production trainer ran on eight source outlets with 116 distinct divides, using seed 101, the updated controller and the original archive files. Each checkpoint received a fresh replay of 105,192 hours. For the three comparisons below, all discharge observations are from these eight outlets. A separate four-basin probe replay began after the choice was fixed.
 
@@ -867,7 +869,7 @@ The production trainer ran on eight source outlets with 116 distinct divides, us
 | 09508300 | 0.654 | −29.4% | 0.440 | −57.4% |
 | 11451100 | 0.815 | −3.6% | 0.673 | +55.6% |
 
-All eight underestimated fitting volume. Five overestimated volume in WY2012. Stations 01170100 and 08050800 met both objectives. At 03455500 and 11451100 good efficiency coincided with substantial volume errors in opposite directions.
+All eight underestimated fitting volume. Five overestimated volume in WY2012. Stations 01170100 and 08050800 met both objectives. At 03455500 and 11451100, NSE exceeded 0.50 and volume errors had opposite signs.
 
 The [four spatial probes](verification/regional_trials/workflow.csv) gave median NSE 0.496 and median absolute bias 22.8%. Two probes qualified, 03439000 and 03456500. Predictions were low at all four, by 4% to 65%.
 
@@ -883,15 +885,15 @@ Average the active indicator across observed weeks. For water coverage, weight e
 | Pass 7 | 97.03% | 63.67% | 99.92% | 98.22% | 97.07% |
 | Pass 14 | 98.86% | 68.57% | 99.96% | 98.72% | 97.61% |
 
-The [pass records](verification/regional_trials/workflow_signal.csv) show that every divide had an active interval in every pass. None of 7,308 steps had a zero gradient. The cap of one applied at 1,372 steps, 18.8% of the total.
+The [pass records](verification/regional_trials/workflow_signal.csv) show that every divide had an active interval in every pass. All 7,308 steps had a nonzero gradient. The cap of one applied at 1,372 steps, 18.8% of the total.
 
 ### Low-flow coverage still varies
 
 At 09508300 the final active fraction was only 68.6%. The weeks with access covered 98.7% of observed water. Missing low-flow derivatives can still affect baseflow and recession skill. The outlet missed WY2012 volume by 57.4%.
 
-After the chosen pass, all 116 divides produced runoff during at least 1% of fitting hours. The highest final-week dry stress rate was 0.0412 mm/h. No divide generated more than its precipitation over both fitting and validation. These diagnostics give context to the [local model outputs](verification/regional_trials/workflow_divides.csv). Each divide's true generated depth remains unmeasured.
+After the chosen pass, all 116 divides produced runoff during at least 1% of fitting hours. The highest final-week dry stress rate was 0.0412 mm/h. The count exceeding precipitation in both fitting and validation was zero. These diagnostics give context to the [local model outputs](verification/regional_trials/workflow_divides.csv). Each divide's true generated depth remains unmeasured.
 
-## Routing improved all eight pilot hydrographs
+## Eight networks verify hydraulic replay
 
 For each saved pilot configuration, freeze the exported model and recompute the entire 12-year trajectory. Verify the generated volume for every divide against the fitting and validation totals. Sum incremental inflow directly at the gauge and compare this with discharge from the serial implementation of the hydraulic solver. Score both on the same observation mask.
 
@@ -904,13 +906,13 @@ For each saved pilot configuration, freeze the exported model and recompute the 
 | WY2012 | 10 | 0.253 | 0.374 | −5.0 h | 0.0 h |
 | WY2012 | 14 | 0.346 | 0.514 | −4.5 h | +0.5 h |
 
-*Station medians. Lag maximizes correlation on common hours at integer offsets within ±24 hours. Positive means late. Every gauge gained NSE after routing in both periods at all three checkpoints.*
+*Station medians. Lag maximizes correlation on common hours at integer offsets within ±24 hours. Positive means late. The direct and routed series share an observation mask at each station.*
 
 ### Residual timing errors concentrate at individual stations
 
-At the selected pass, absolute lag declined at six of the eight validation stations. At 03455500 lag moved from one hour early to one hour late. At 08050800 lag moved from three hours early to four hours late. The response at 02465493 shifted from 23 to 14 hours early. Its NSE rose from −1.015 to −0.089.
+At the selected pass, routed lag was +1 hour at 03455500 and +4 hours at 08050800. At 02465493 the routed series had a lag of −14 hours and NSE of −0.089. The sign records whether the simulated response arrived before or after the observed flow.
 
-The [paired histories](verification/regional_trials/workflow_timing.csv) agree with the original CUDA outlet scores at the three checkpoints. At the two record-setting checkpoints with archived hourly validation predictions, the largest difference was below 1.2 × 10⁻¹³ m³/s. A [repeat of the complete CUDA evaluation](verification/regional_trials/repeated_replay.csv) at pass 10 recovered the archived summary and the new timing columns. All 70,272 hourly outputs agreed with the serial replay within 1.0 × 10⁻¹³ m³/s. Each comparison disabled training gradients on the model. Future runs calculate these direct and routed diagnostics in the same pass through the data.
+The [hourly histories](verification/regional_trials/workflow_timing.csv) agree with the original CUDA outlet scores at the three checkpoints. For the two checkpoints with archived hourly validation predictions, the largest difference was below 1.2 × 10⁻¹³ m³/s. A [repeat of the complete CUDA evaluation](verification/regional_trials/repeated_replay.csv) at pass 10 recovered the archived summary and the new timing columns. All 70,272 hourly outputs agreed with the serial replay within 1.0 × 10⁻¹³ m³/s. Each check disabled training gradients on the model. Both regional fits calculated direct and routed diagnostics together.
 
 ## OWP reproduced hourly runoff and state
 
@@ -942,7 +944,7 @@ Repeat both complete 14-pass fits using the production trainer at seed 101. Hold
 
 ### Frozen hydraulics explain little of the change
 
-After training, run both sets of weights with both step controllers through the full nonlinear channel. For each period, sum absolute hourly discharge differences and divide by the baseline volume. Across the 40 comparisons with fixed weights the maximum was below 0.00388%. All 40 qualification decisions agreed.
+After training, run both sets of weights with both step controllers through the full nonlinear channel. For each period, sum absolute hourly discharge differences and divide by the reference volume. Across the 40 checks with fixed weights the maximum was below 0.00388%. All 40 qualification decisions agreed.
 
 Next fix the evaluation controller at 0.995 and compare the learned weights. Measure the absolute difference between paired hydrographs relative to their mean volume. For local depth, sum the absolute hourly volume differences over all divides before computing the fraction. Take medians over gauges.
 
@@ -956,11 +958,11 @@ Next fix the evaluation controller at 0.995 and compare the learned weights. Mea
 
 The [crossed runs](verification/regional_trials/controller_effect.csv) explain the different results reported for screening and production. The same initialization can yield substantially different forecasts after 7,308 updates. Save the calibrated curves with the optimizer state when resuming.
 
-## Timing gains repeated across seeds
+## Three seeds test calibration sensitivity
 
 Use the same eight training stations and four probes at seeds 101, 211 and 353. Pair training on the existing response curves with training on the production curves. Keep the final weights after 14 passes in both cases. Compare all distributed outputs with continuous nonlinear routing under the same 0.995 proposal factor. The results below concern WY2012. Repeated seeds provide three estimates at each gauge from the same weather and observations.
 
-### The calibration affected the joint success rate
+### Each gauge contributes one record per seed
 
 | Seed | Known, screening | Known, regional | Probes, screening | Probes, regional |
 | --- | --- | --- | --- | --- |
@@ -968,62 +970,60 @@ Use the same eight training stations and four probes at seeds 101, 211 and 353. 
 | 211 | 4 / 8 | 2 / 8 | 1 / 4 | 1 / 4 |
 | 353 | 3 / 8 | 2 / 8 | 2 / 4 | 1 / 4 |
 
-Across the 24 familiar-station pairs, the new calibration reduced absolute bias in eight and increased NSE in 11. The median change in local water between calibrations was 31.4% by the volume-weighted comparison. Across the 12 probe pairs, the median change was 39.3%. Of these, eight gained NSE and six improved absolute bias.
+The median absolute difference in local volume trajectories between calibrations was 31.4% across the 24 familiar-station pairs and 39.3% across the 12 probe pairs. The calculation uses the volume weights on page A46.
 
-### Travel improved timing more reliably than volume
+### Repeated scores share weather and observations
 
-Relative to instantaneous distributed fitting, the production procedure reduced [absolute correlation lag](verification/regional_trials/paired_final.csv) in 19 of 24 familiar cases and nine of 12 probe cases. It increased NSE in 14 and nine respectively. At the familiar stations it improved absolute bias in nine cases. At the probes it did so in seven cases.
+For the regional fit, median [correlation lag](verification/regional_trials/paired_final.csv) was zero for 24 familiar cases and +1 hour for 12 probe cases. Median absolute bias was 29.6% for familiar cases and 23.8% for probes. These summaries treat each station and seed combination as a record.
 
 At 01170100 the production model met both criteria in all three repetitions. At 08050800 it did so twice, and at 03455500 once. Only one probe, 03456500, qualified at all three seeds. The [station pairs](verification/regional_trials/controller_seeds.csv) indicate how few watersheds account for multiple qualifying records.
 
-These sensitivity tests use the last weights to isolate the training change. A full run compares three checkpoints using the routed source objective. A second set of stations tests how characteristic this sensitivity is of the first panel.
+This sensitivity test uses the last weights after a fixed number of updates. Full regional runs evaluate three checkpoints with the routed source objective. The second panel supplies separate stations for a single seed.
 
-## Four of 13 probes met both targets
+## Four of 13 CAMELS probes met both targets
 
-For each disjoint panel, take the final weights at seed 101 after 7,308 updates. Count every station once. The regional method uses the launch configuration. The earlier calibration uses the original step proposal in constructing the training responses. The instantaneous fit sums local runoff directly in its loss. Give all three distributed predictions a complete hydraulic replay with proposal factor 0.995. The lumped model predicts gauge discharge directly. Compare WY2012 on identical observed hours within each station.
+For each disjoint panel, take the final weights at seed 101 after 7,308 updates. Count each station once. The distributed procedure uses the v11 settings and a complete hydraulic replay with proposal factor 0.995. Calculate WY2012 scores on the observed hours at each station. Each panel has its own fitted weights.
 
-| Locations | Training | Median NSE | Median absolute bias | Median lag | Qualify |
+| Locations | Panel | Median NSE | Median absolute bias | Median lag | Qualify |
 | --- | --- | --- | --- | --- | --- |
-| Familiar | Lumped | 0.510 | 19.3% |  | 7 / 20 |
-| Familiar | Instantaneous | 0.373 | 18.5% | +6.5 h | 4 / 20 |
-| Familiar | Earlier calibration | 0.528 | 19.1% | +1 h | 9 / 20 |
-| Familiar | Regional | 0.445 | 27.5% | +0.5 h | 7 / 20 |
-| Probes | Lumped | 0.132 | 34.6% |  | 3 / 13 |
-| Probes | Instantaneous | 0.138 | 49.8% | +6 h | 2 / 13 |
-| Probes | Earlier calibration | 0.250 | 51.0% | +1 h | 5 / 13 |
-| Probes | Regional | 0.274 | 27.3% | +1 h | 4 / 13 |
+| Familiar | First | 0.514 | 27.5% | +0.5 h | 2 / 8 |
+| Familiar | Second | 0.298 | 28.5% | 0 h | 5 / 12 |
+| Familiar | Both | 0.445 | 27.5% | +0.5 h | 7 / 20 |
+| Probes | First | 0.496 | 22.8% | +1 h | 2 / 4 |
+| Probes | Second | −0.108 | 35.4% | +2 h | 2 / 9 |
+| Probes | Both | 0.274 | 27.3% | +1 h | 4 / 13 |
 
-*The [paired scores](verification/regional_trials/paired_final.csv) include correlation lag for the three methods with explicit channel transport. These are source-only development results.*
+*Medians for both panels pool [individual stations](verification/regional_trials/paired_final.csv). Lag gives the integer offset of maximum correlation at each station. These development records come from the 41 CAMELS sources.*
 
-### Two probes gained qualification and one lost it
+### At one probe the volume error was +1,604%
 
-Compared with the lumped model, regional NSE improved at 11 probes and absolute bias improved at nine. Stations 03439000 and 03346000 gained qualification. Station 02427250 lost it with +39.5% volume bias. A better NSE can still describe a poor forecast. At 11151300, NSE rose from −5,398 to −4,953 and regional bias reached +1,604%. On the second panel alone, both models qualified at two of nine probes.
+Probes 03439000, 03456500, 01181000 and 03346000 met both targets. Station 02427250 had NSE 0.591 and volume bias +39.5%. At 11151300, NSE was −4,953 and volume bias reached +1,604%. A station summary gives this outlet one observation in a sample of 13.
 
-The [comparison](verification/regional_trials/paired_summary.csv) supports an experiment with the full source sample. The earlier calibration qualified more stations while the regional configuration reduced median probe bias. Keep the 0.995 factor for its lower rate of hydraulic retries and consistent use in calibration and evaluation. Choosing a numerical step to optimize one year's score would couple channel numerics to incidental variation in neural optimization.
+The [summary](verification/regional_trials/paired_summary.csv) records these same station groups. The v11 and NGIAB experiments used the 0.995 factor for both calibration and evaluation.
 
 ## The code separates runoff and channel flow
 
-The regional workflow lives in [NeuralNgen](../README.md). Reusable classes are in `src/neuralngen/distributed/`. Experiment drivers are in `scripts/`. Paths below are relative to these directories. The source data remain in their existing CAMELS and NextGen locations.
+The [NeuralNgen](../README.md) implementation places reusable components under `src/neuralngen/distributed/` and experiment drivers in `scripts/`. Both regional fits share the runoff model, travel calculation, optimizer and export format.
 
-### Inputs and state
+### Each divide carries its own state
 
-- `train_owp_snow.py` verifies gauge roles and shared network identifiers before fitting. It locks the run directory and pins station order. The training and scoring processes use the same split.
+- `train_owp_snow.py` launches the CAMELS experiment. The NGIAB driver `train_ngiab_regional.py` loads native cases through `ngiab_cases.py`. Both lock the run, verify station roles and pin station order.
 - `owp_archive.py` builds the longer source chronology in memory. `data.py` and `camels.py` resolve the fabric, indexed catchments, attributes, clocks, units, observation masks and gauge faces. The model receives precipitation, air temperature, elevation and slope.
 - `owp.py` implements the rainfall–runoff network, fitted input and output scaling, recurrent states, nonnegative output and OWP serialization. Separate hidden and cell vectors retain each divide's history.
 
-### Training and hydraulics
+### Channel responses connect runoff to gauge errors
 
 - `routing.py` defines the channel geometry, water storage and momentum updates. `_cuda.py` and `_routing.cu` implement accelerated forward and reverse calculations. `travel.py` uses the channel derivatives to estimate three volume-preserving responses per divide.
 - `owp_regional.py` arranges all sources in a fixed order, advances state, computes the projected outlet residuals and updates the shared weights. `optimization.py` supplies the area fractions and masked loss calculation.
 - `training.py` groups hydraulic replays and calculates station scores. `owp_response.py` manages restarts and publishes frozen checkpoints. `diagnostics.py` ranks the checkpoints. `owp_diagnostics.py` checks the training signal and tests local behavior.
 
-### Verification and transfer
+### The exported model supplies local runoff
 
 `score_owp_snow.py` reconstructs the input inventory, checks the selected model and publishes holdout outputs together. `verify_coastal_holdout.py` supplies shared export checks. The verification directories under `development_logs_and_review/` contain the [experiments](verification/regional_trials/README.md) and their measurement tables. The trained OWP component uses only the local LSTM and its transforms. At deployment, the receiving channel takes the resulting lateral water once.
 
 ## All 2,348 divides received an initial derivative
 
-The full-size rehearsal used the original 41 source gauges. Calculate the channel responses with the updated controller. Load all weather and labels through WY2012. Replace the optimizer with a recorder, then run the actual 522-window training loop. Verify that the model digest is identical before and after the pass. The regional model remains untrained in this experiment.
+The rehearsal used the original 41 CAMELS source gauges. We computed the channel responses with the v11 controller and loaded weather and labels through WY2012. A recorder replaced the optimizer for one 522-window pass. The model digest stayed identical across the pass.
 
 ### Missing observations delay the first contribution
 
@@ -1045,7 +1045,7 @@ Each [time interval](verification/regional_trials/window_support.csv) has observ
 
 The training objective divides each station's contribution by its own observed count. At 08050800 there are 34,313 observed fitting hours. Before variance scaling, an hour there receives 2.55 times the weight of one at a complete station.
 
-The input scaler uses one weather and terrain contribution per divide. Weighting the input statistics equally by basin and then by area within a basin slightly raised fitting NSE in both panels at the last step. With projected flow at seed 101, the number of later known outlets qualifying fell from nine to six and probes fell from five to three. The [sensitivity test](verification/regional_trials/moments.py) changes only the input transformation. The trainer retains the divide-based scaling.
+The input scaler uses one weather and terrain contribution per divide. A [sensitivity test](verification/regional_trials/moments.py) assigned each basin equal weight, then apportioned that weight by area within the basin. With projected flow at seed 101, six familiar outlets and three probes qualified under this transformation. The residual loss uses separate weights for gauge errors.
 
 ## Frozen hydraulic replay takes most of the pilot time
 
@@ -1063,37 +1063,37 @@ The GB10 used one GPU process at a time. The LSTM trained on CUDA. Frozen evalua
 
 *The first row sums the 41 [calibration times](verification/regional_trials/calibration_runtime.csv). The first two rows are separate full-size exercises. The last row spans the entire pilot from starting the job through the signal report. The three frozen evaluations took about 75% of the pilot's elapsed time.*
 
-### Larger groups help during evaluation
+### Evaluation groups preserve basin states
 
-Take a high-inflow week per basin, a November 2011 week and a June 2012 week at v10 pass 162. Start each channel from zero. Combining eight groups into one for all 41 networks reduced [channel time](verification/regional_replay/batch_benchmark.csv) from 29.44 to 14.05 s. The discharge and step counts agreed. Frozen execution can use larger groups because it retains no derivative history. Groups retain independent state and time steps for each basin.
+Take a high-inflow week per basin, a November 2011 week and a June 2012 week at v10 pass 162. Start each channel from zero. The [channel times](verification/regional_replay/batch_benchmark.csv) for all 41 networks were 29.44 s in eight groups and 14.05 s in one group. Discharge and step counts agreed. Frozen execution stores the hourly states. Each basin retains its own state and time step.
 
-The full regional weather tensor for the training pass stored 41 distinct records, 63.2 MB. The trainer expands the current window by divide in the same order as the recurrent states. Peak PyTorch allocation during the [fixed-weight pass](verification/regional_trials/whole_summary.csv) reached 13.22 GB. The GB10 shares physical memory across CPU and GPU. This statistic covers PyTorch device allocations only.
+The v11 weather tensor for the training pass stored 41 distinct records, 63.2 MB. The trainer expands the current window by divide in the same order as the recurrent states. Peak PyTorch allocation during the [fixed-weight pass](verification/regional_trials/whole_summary.csv) reached 13.22 GB. The GB10 shares physical memory across CPU and GPU. This statistic covers PyTorch device allocations only.
 
-A full fit has 7,308 optimizer updates, three complete source replays and a separate 26-station evaluation. The timings above give costs for observed workloads. Realized hydraulic speeds, channel sizes and CPU demand will influence total runtime.
+The completed v11 fit used 7,308 optimizer updates, three full source replays and a 26-station evaluation. The NGIAB fit used 2,926 updates over four fitting years. It evaluated three checkpoints at 60 source gauges and the selected model at 20 spatial reserves.
 
 ## The workflow passed the integration checks
 
-The [complete test run](verification/regional_report/integration.txt) on the GB10 passed all 567 checks in 197.59 seconds with no skips. The 14 warnings concern a deprecated PyTorch compilation interface. The environment included the installed OWP model, its BMI, NGIAB preprocessing modules and a native NextGen executable. The v10 archives remained in place.
+The [historical integration run](verification/regional_report/integration.txt) passed all 567 checks in 197.59 seconds. The full repository suite on 28 December passed 633 tests with 14 PyTorch deprecation warnings. The environment included the official OWP model and BMI, NGIAB preprocessing modules and a native NextGen executable.
 
 ### The code protects the experimental split
 
 The regional driver checks the source and target manifests, network identifiers and time roles. It pins station order in an adjacent file. The restart state ties the model, optimizer and hydraulic responses to the training studies, parameter settings, numerical backend and progress. A new physical observation, a changed input file or an altered station order can invalidate a comparison. Retain the original files while a run is in progress.
 
-A process interruption during an optimization pass repeats that pass from the last saved boundary. A failure in frozen replay returns to the saved model awaiting its evaluation. Test cases cover early interruptions and restoration through model selection. The baseline checks include the hidden and cell vectors, forecast values and optimizer history.
+A process interruption during an optimization pass repeats that pass from the last saved boundary. A failure in frozen replay returns to the saved model awaiting its evaluation. Test cases cover early interruptions and restoration through model selection. Restart checks include hidden and cell vectors, forecast values and optimizer history.
 
 ### A completed result has a separate validation path
 
-After the three full source evaluations the workflow identifies the saved model associated with the winning pass. The scoring code rechecks the shared split, inputs and OWP handoff. It publishes the spatial scores and provenance together. A repeated launch checks an existing completed result against the recorded inventory. A failed check requires inspection of the affected files.
+After the three full source evaluations the workflow identifies the selected checkpoint. The scoring code rechecks the shared split, inputs and OWP handoff. It publishes the spatial scores and provenance together. A repeated launch checks an existing completed result against the recorded inventory. A failed check requires inspection of the affected files.
 
 ### Scientific acceptance follows engineering verification
 
-For the next run, first inspect source histories and local flags. Compare generated depth, direct discharge, routed discharge and observations over the same hours. Review dry and wet stations separately. Record the joint target count, median efficiency, absolute bias, timing and error at large events. Inspect stations with good timing and poor volume. Preserve every holdout outcome before revising the model.
+At the selected NGIAB checkpoint, the 60 source gauges had a median validation NSE of 0.585. The direction of volume bias persisted through routing at all 60. The [reserve records](verification/ngiab_result/holdout.csv) show that 11 of the 12 gauges meeting both test criteria had underestimated period maxima. Each maximum uses all hours with paired discharge.
 
-> **Decision.** The software is ready for the regional experiment. Local accuracy, robustness to the receiving channel and spatial transfer remain empirical questions. A passing software test measures consistency with an expected calculation.
+> **Interface verification.** The [OWP comparison](verification/ngiab_handoff/README.md) tested the selected NGIAB export over 970,368 divide hours. The largest absolute difference in hourly runoff depth from NeuralNgen was below 0.000001 mm.
 
-## The next regional run starts in tmux
+## Each launcher verifies its completed run
 
-The [launch guide](../docs/distributed.md#launch-the-persistent-owp-regional-run-v11) describes the prepared GB10 workstation. Use the original CAMELS and NextGen files, the existing 41-source and 26-target manifest in `/data/ngen/owp_snow/` and the neuralhydrology environment. The launcher chooses its Python interpreter explicitly.
+The [CAMELS guide](../docs/distributed.md#launch-the-persistent-owp-regional-run-v11) describes the 41-source, 26-target manifest in `/data/ngen/owp_snow/`. The [NGIAB guide](../docs/distributed.md#train-the-60-ngiab-watersheds) uses 60 sources and 20 reserves in `/data/ngen/regional/`. Both launchers select their Python interpreter on the GB10.
 
 ```bash
 cd ~/NeuralNgen
@@ -1101,19 +1101,25 @@ tmux new-session -d -s owp-v11 -c "$PWD" 'bash scripts/run_owp_regional.sh'
 tail -F runs/owp_snow_distributed_v11.log
 ```
 
-The 14 passes over ten years give 7,308 updates. The shared manifest retains its original `epochs` value of 30. The regional schedule sets its own pass count and evaluations at passes 7, 10 and 14.
+The commands above address the historical v11 run. Its manifest retains an `epochs` value of 30. Both regional procedures train for 14 passes and evaluate passes 7, 10 and 14. The corresponding NGIAB command is below.
 
-The session survives logout. Ctrl+C stops the log viewer. The adjacent `.status` file reports `running` or the workflow exit code. A zero exit reports completed execution or verification of an earlier completion. Skill is recorded separately. After an interruption, use the same command when that session has ended. Keep the adjacent split file, inputs and output directory intact.
+```bash
+cd ~/NeuralNgen
+tmux new-session -d -s ngiab-v1 -c "$PWD" 'bash scripts/run_ngiab_regional.sh'
+tail -F runs/ngiab_regional_v1.log
+```
 
-### Read the source decision before interpreting the holdout
+The session survives logout. Ctrl+C stops the log viewer. The adjacent `.status` file reports `running` or the exit code. A zero exit signals completion or successful verification of a completed result. After an interruption, repeat the command when the old session has ended. Preserve the split file, inputs and output directory.
 
-Within `runs/owp_snow_distributed_v11/`, inspect `passes.csv` for optimizer behavior. `history.csv` has the three frozen evaluations. `fitting_history.csv` and `validation_history.csv` retain individual source gauges. `best.json` identifies the winner. Review `source_audit.csv`, `review_divides.csv` and the corresponding `training_signal-*.csv` before releasing a local model.
+### Source validation determines the selected export
 
-`holdout/summary.csv` reports performance at the 26 spatial targets. Use `holdout/metrics.csv` for individual successes and failures. The test row also evaluates a later year. Nested target watersheds can share water. Treat the pass count as a count of gauges.
+In `runs/owp_snow_distributed_v11/` and `runs/ngiab_regional_v1/`, `passes.csv` records optimizer behavior and `history.csv` the frozen evaluations. The station records are in `fitting_history.csv` and `validation_history.csv`. The selection is in `best.json`. Local checks use `source_audit.csv`, `review_divides.csv` and `training_signal-*.csv`.
 
-### Send local runoff to the receiving channel once
+The file `holdout/summary.csv` summarizes spatial transfer. Individual scores appear in `holdout/metrics.csv`. The test row also withholds time. Two pairs of CAMELS target gauges share upstream areas.
 
-Use the three inference files in `handoff.json`. Keep the weight file, the configuration and the scaler under `train_data/` in their original layout. In a copy on the receiving machine, set `run_dir` to the new absolute directory. Verify `transfer_check.csv` one hour at a time with a zero start per site. Multiply BMI runoff depth in metres by 1,000 to compare with hourly millimetres. Multiply depth in mm/h by incremental area in km² and divide by 3.6 to obtain m³/s. Preserve recurrent states between calls.
+### The receiving channel takes each lateral flow once
+
+Copy the three files in `handoff.json`. Keep the weights and `config.yml` at the top level and the scaler under `train_data/`. In the copy, set `run_dir` to the absolute destination path. Check `transfer_check.csv` hourly from a zero start per site, retaining both recurrent states. BMI depth in metres times 1,000 gives millimetres. Hourly depth in mm times local area in km² divided by 3.6 gives m³/s.
 
 ## Local runoff still needs independent evidence
 
@@ -1121,17 +1127,17 @@ Use the three inference files in `handoff.json`. Keep the weight file, the confi
 
 An hourly discharge record combines local generation, network transport and stored water. Compensating changes above a station can leave the gauge almost unchanged. The state and gradient checks show continuity and access to the loss. The timing comparisons establish how much of a measured delay the chosen channel can explain. Independent measurements within a network are needed to identify locally correct generation.
 
-The current model gives every contributing divide a common precipitation and temperature series within its basin. Differences in local response emerge from elevation, slope and recurrent state. The next data preparation should give each divide a meteorological series from one common gridded product. Sum those series by area above every interior and terminal gauge. Resolve area and precipitation conflicts before interpreting differences among tributaries.
+The CAMELS experiments assigned one precipitation and temperature series to each basin. Terrain and recurrent state distinguished its divides. The [NGIAB collection](verification/ngiab_regional/README.md) used local averages of a common gridded product. Summing those averages by area above interior and terminal gauges provides a check on precipitation and drainage boundaries.
 
 ### The receiving router changes the forecast
 
-OWP will supply the receiving routing system. Its effective drainage areas, junction faces, geometry, timing conventions and initial storage determine how each lateral volume contributes to a gauge. Compare the two systems first with isolated tributary pulses of known volume and then with the same continuous hourly runoff fields. Compare integrated volume, storm centroid, peak flow and lag at interior and terminal gauges. Confirm the receiving system uses the two verified polygon areas above 11151300.
+The receiving channel’s drainage areas, junction faces, geometry, time convention and initial storage affect gauge discharge. First compare the two routers with isolated tributary pulses of known volume, then with identical continuous lateral inflows. Compare volume, storm centroid, peak and lag at interior and terminal gauges. For the CAMELS replay above 11151300, verify that the receiving channel uses the two local polygon areas on page A11.
 
-### The next evaluation tests the full training sample
+### The evaluation periods sample different conditions
 
-Freeze the station roles, predictor transformations, active objective and three decisions before fitting. Select only on WY2012 at the 41 sources. Inspect the 26 spatial stations after selection. Report the joint count, medians and individual errors for every period, including the later WY2013 test. Treat nested target records as related measurements.
+The v10 and v11 spatial evaluations share 26 CAMELS stations. Both test WY2013 with two nested station pairs. Those pairs share portions of their contributing areas.
 
-The previous v10 workflow already reported these 26 stations. A new result there measures progress on an established benchmark. Independent confirmation will require additional watersheds or later years reserved before any subsequent model choice.
+The NGIAB test spans October 2023 through May 2024. Weather resolution, fitting period and station sample all changed. The comparison across collections cannot isolate any one effect. The three snow and one dry reserve watersheds give limited evidence about those climate groups. The [terrain check](verification/ngiab_terrain/README.md) identified two snow watersheds with most of their area above the training elevation range.
 
 ### Release requires a local model check
 
@@ -1139,9 +1145,9 @@ Review the dry-weather and runoff-volume flags, the spatial coverage of training
 
 ## The evidence can be checked station by station
 
-The [scorebook](regional_scorebook.xlsx) is the fastest route to the underlying station values. Select a worksheet on its first tab. Filter by the eight-digit station ID. Compare the same observed periods, then compare models. Repeated initializations, periods and channels for the same gauge share observations.
+The [scorebook](regional_scorebook.xlsx) gives historical CAMELS station values. Filter by eight-digit station ID and align periods before interpreting the scores. The [v11 tables](verification/regional_v11_result/README.md) cover the 26 CAMELS targets. The [NGIAB tables](verification/ngiab_result/README.md) cover 60 source and 20 reserve stations.
 
-### Reconstruct the calculations
+### The verification scripts reproduce the calculations
 
 - The [development journal](regional_iterations.md) records the experiments, verification failures, fixes and decisions in UTC.
 - The [station and input review](regional_inputs.md) covers forcing gaps, volume ratios, recent weather, uncertainty and event concentration.
@@ -1152,9 +1158,9 @@ The [scorebook](regional_scorebook.xlsx) is the fastest route to the underlying 
 - The [credit analysis](verification/regional_review/credit/README.md) measures access to gauge supervision at the divide level. The [optimizer comparison](verification/regional_review/updates/README.md) measures the effects of shared updates.
 - The [timing experiments](verification/regional_timing/README.md) test local generation against known synthetic fields and construct responses that look identical at an outlet.
 - The [regional pilot instructions](verification/regional_trials/README.md) specify training, comparisons, historical periods and the OWP interface verification.
-- The [build instructions](verification/regional_report/README.md) recreate the figures, station scorebook and report using the measurement tables.
+- The [build instructions](verification/regional_report/README.md) reproduce the CAMELS figures, scorebook and supporting analysis from the measurement tables.
 
-### Read the files together
+### The report links each analysis to its evidence
 
-The PDF has a linked guide on page 2 and one bookmark per section. The Markdown edition preserves the relative links to code, calculations and data tables. Large weather records, saved network states and hourly scratch files remain on the workstation. The reference v10 results stay in their original directory.
+The [OWP report](regional_training_report.pdf) opens with the completed experiments. The [TeX source](../manuscript/owp_report.tex) defines the main text. The guide on page A2 indexes this appendix. The Markdown preserves relative links. Hourly archives and fitted models remain on the workstation.
 

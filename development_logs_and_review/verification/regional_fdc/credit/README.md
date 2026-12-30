@@ -1,8 +1,8 @@
 # Outlet losses give different directions for local runoff
 
-## Residuals give the clearest weekly direction for local runoff
+## Weekly derivatives measure sensitivity to local runoff
 
-R is the hourly residual loss and F is the weekly flow duration curve (FDC) divergence. Both use the routed outlet. At frozen passes 25 and 100 the table reports the median weekly cosine between the outlet and true local mean squared error (MSE) gradients through all shared LSTM weights. A higher cosine indicates a better direction at equal step length. The last two columns count weeks with a favorable direction for the spatial pattern after removing hourly basin means.
+R is the hourly residual loss and F is the weekly flow duration curve (FDC) divergence. Both use the routed outlet. At frozen passes 25 and 100 the table reports the median weekly cosine between the outlet and true local mean squared error (MSE) gradients through all shared LSTM weights. Positive cosine means that a small step down the outlet gradient reduces local error to first order. The last two columns count weeks with positive alignment for the spatial pattern after removing hourly basin means.
 
 | Outlet loss | Local at 25 | Local at 100 | Contrast at 25 | Contrast at 100 |
 |---|---:|---:|---:|---:|
@@ -11,15 +11,15 @@ R is the hourly residual loss and F is the weekly flow duration curve (FDC) dive
 | R + F | 0.924 | 0.857 | 27/52 | 9/52 |
 | F | 0.714 | 0.837 | 21/52 | 8/52 |
 
-Adding 0.1 F improved local alignment in 11 of 52 weeks at pass 25 and 15 of 52 at pass 100. Its median paired changes were small at −0.0020 and −0.0026, respectively. By pass 100 the median weekly gradient norm rose to 1.30 times R with the light addition and 4.04 times R with equal coefficients. At that checkpoint R pointed toward lower local MSE in 51 of 52 weeks, but toward lower spatial contrast error in only 14. Improving the bulk response can coexist with worse allocation among divides.
+At pass 100 the hourly residual gradient had positive alignment with the local MSE gradient in 51 of 52 weeks and with the spatial contrast gradient in 14 weeks. The calculations at fixed weights describe sensitivity at these checkpoints.
 
-For directly adjustable local depths, adding 0.1 F reduced whole-record alignment in seven of eight basins at each checkpoint. When the same travel projection produced both the gauge target and prediction, the decrease occurred in all eight basins at both checkpoints. The loss of alignment persisted after controlling for differences between the hydraulic and training routers.
+A separate calculation treats positive local depths as independently adjustable values. The matched routing check uses the same travel projection to produce the synthetic target and the prediction.
 
 ## FDC alone gives little guidance on spatial redistribution
 
 Holding each basin's generated runoff fixed per hour isolates which divides should gain or lose runoff. Across the eight basins the median alignment with the true redistribution was 0.147 and 0.062 for R at passes 25 and 100. It was 0.145 and 0.060 for R + 0.1 F, 0.083 and 0.031 for R + F, and approximately 0.000 and 0.002 for F alone. At pass 100 with matched travel projections, median alignment rose to 0.167 for R and remained near 0.002 for F.
 
-The average weekly parameter gradients of R and F were nearly parallel at pass 100 (cosine 0.998). Both pointed toward smaller total local error (cosines 0.936 and 0.934) and larger spatial contrast error (−0.389 and −0.388). In this experiment, the gauge FDC provided little additional information about the allocation of runoff among divides. The weak spatial result for R alone also limits what an improved outlet fit can establish about local accuracy.
+The average weekly parameter gradients of R and F were nearly parallel at pass 100 (cosine 0.998). For total local error their cosines were 0.936 and 0.934. For spatial contrast error the cosines were −0.389 and −0.388. The two local diagnostics differ in whether they retain variability in the hourly basin mean.
 
 ## Pooling 8,736 hours leaves the spatial signal weak
 
@@ -36,7 +36,7 @@ The redistribution column gives the median cosine across eight basins after fixi
 | 100 | Full F | 0.00431 | 0.932 | −0.395 |
 | 100 | R + 0.1 full F | 0.06186 | 0.935 | −0.390 |
 
-The two FDC parameter gradients had cosines of 0.994 and 0.999 with one another. Using the same travel projection for prediction and target gave full-record redistribution cosines of −0.01153 and 0.00454. At pass 100 the light full-record addition slightly improved redistribution alignment in five basins. The median paired increase was 0.00008, while the median alignment across basins changed by −0.00003. These small differences give little support for using the longer FDC to identify which divides should contribute more runoff.
+The two FDC parameter gradients had cosines of 0.994 and 0.999 with one another at passes 25 and 100. Using the same travel projection for prediction and target gave full-record redistribution cosines of −0.01153 and 0.00454. These values describe the alignment of the derivative with a known local reference under a fixed hourly basin mean.
 
 ## The reference has known local runoff
 

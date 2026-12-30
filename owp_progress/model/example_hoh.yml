@@ -1,0 +1,9 @@
+basin_id: cat-3050097
+area_sqkm: 14.526899522996386
+elev_mean: 182.55567689809502
+slope_mean: 33.597517786424696
+time_step: 1 hour
+initial_state: zero
+train_cfg_file:
+- config.yml
+verbose: 0

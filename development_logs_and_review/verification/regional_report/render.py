@@ -5,6 +5,7 @@ DejaVu fonts. The review document remains readable in plain Markdown.
 """
 
 import html
+import os
 import re
 from pathlib import Path
 
@@ -86,9 +87,7 @@ class Page:
         self.num = num
         self.text(X, H - 42, "NEURALNGEN", "DB", 9, TEAL)
         self.text(X + 83, H - 42, "/    DISTRIBUTED HYDROLOGY", "DS", 8.3, GREY)
-        self.text(
-            RIGHT, H - 42, "27 DEC 2026    /    REGIONAL REVIEW", "DB", 8, GREY, True
-        )
+        self.text(RIGHT, H - 42, "28 DEC 2026    /    APPENDIX A", "DB", 8, GREY, True)
         self.line(H - 53)
         self.line(42)
         self.text(
@@ -99,7 +98,7 @@ class Page:
             8,
             GREY,
         )
-        self.text(RIGHT, 26, f"{num:02d}   /   {count:02d}", "DB", 8, TEAL, True)
+        self.text(RIGHT, 26, f"A{num}   /   A{count}", "DB", 8, TEAL, True)
         c.bookmarkPage(f"section{num}")
         c.addOutlineEntry(title, f"section{num}", level=0)
         self.para(
@@ -246,11 +245,14 @@ class Page:
 
 
 def main():
+    # Match the dated TeX build when rendering the appendix on its own.
+    os.environ.setdefault("SOURCE_DATE_EPOCH", "1798416000")
     data = INPUT.read_text(encoding="utf8").strip()
     assert data.startswith("# ") and "—" not in data
     sections = [s.splitlines() for s in data[2:].split("\n## ")]
-    dest = INPUT.with_suffix(".pdf")
-    c = Canvas(str(dest), pagesize=letter, pageCompression=1)
+    dest = ROOT.parent / "manuscript/build/diagnostics.pdf"
+    dest.parent.mkdir(exist_ok=True, parents=True)
+    c = Canvas(str(dest), pagesize=letter, pageCompression=1, invariant=1)
     c.setTitle(sections[0][0])
     c.setAuthor("NeuralNgen development review")
     overflow = []
@@ -266,6 +268,12 @@ def main():
     if overflow:
         raise ValueError(f"Overflow on pages {overflow}")
     c.save()
+    # The printed pages retain their original numbering in the combined report.
+    with dest.with_suffix(".tex").open("w", encoding="utf8") as index:
+        for n, (title, *_) in enumerate(sections, start=1):
+            if re.search(r"[\\{}$&%#_^~]", title):
+                raise ValueError(f"Escape TeX characters in heading {title!r}")
+            print(rf"\appendixpage{{{n}}}{{{title}}}", file=index)
 
 
 if __name__ == "__main__":

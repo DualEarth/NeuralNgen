@@ -1,0 +1,10 @@
+\subsection{Each catchment has its own weather and memory}
+We aggregated hourly Analysis of Record for Calibration (AORC) precipitation and air temperature over hydrofabric v2.2 catchment polygons by intersected grid area. We paired precipitation ending at \(t+1\) hour with temperature at \(t\) and the mean of four approved USGS quarter-hour flows starting at \(t\). Incomplete hours retained their weather and recurrent update. One 126-unit LSTM with separate hidden and cell vectors per catchment used these weather variables, mean elevation and mean slope. We converted nonnegative depth \(R\) in \rate{} over area \(a\) in \area{} to lateral inflow \(aR/3.6\) in \flow.
+
+\clearpage
+\subsection{Travel responses connect runoff to discharge}
+At each of three steady runoff rates (0.01, 0.1 and 1~\rate), we differentiated a one-dimensional hydraulic solver's outlet flow with respect to the preceding 336 hourly inputs, including the current hour. We normalized the positive part of each catchment response to sum to one. We divided each hourly rate into successive increments at the geometric means of adjacent reference rates. We convolved each increment with its response and area-weighted the contributions at each outlet.
+
+Each of 14 passes started in September 2018. We fit October 2018 through September 2022 in 209 consecutive windows of 167 or 168 hours. Each update recomputed 336 preceding hours from a stored recurrent state and advanced that boundary by one window. We minimized the gauge mean of hourly squared depth residuals, scaling by each gauge's fitting standard deviation plus 0.05~\rate. Counts used all valid fitting hours per gauge. We trained with Adam, a peak learning rate of 0.002, readout dropout of 0.1 and gradient norm capped at one.
+
+After passes 7, 10 and 14, we replayed the full nonlinear channel from initialization through September 2023. The largest joint success count on October 2022 through September 2023 selected the export. Ties favored higher median efficiency, lower median absolute bias and then the earlier pass.

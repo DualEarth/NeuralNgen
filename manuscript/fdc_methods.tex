@@ -1,0 +1,45 @@
+\clearpage
+\subsection{Flow-duration diagnostics track the distribution of runoff}\label{sec:fdcmethods}
+A flow-duration curve (FDC) relates discharge to its exceedance frequency. Reordering hourly values leaves the curve unchanged. We used separate diagnostic fits to examine the outlet distribution and the allocation of runoff among divides. The regional training procedure uses hourly residuals.
+
+\topic{Weekly objective.} At gauge \(g\) in window \(w\), let \(J_{gw}=I_w\cap M_g\) contain \(n_{gw}\) paired hours. Write \(F_{gw}(u)\) and \(\widehat F_{gw}(u)\) for the fractions of observed and simulated outlet depths above \(u\) on those hours. We integrated the squared difference over depth rate by summing the constant integrand between consecutive pooled values. Let \(c_g\) equal the population standard deviation of the fitting depths plus \(0.05~\rate\). We used the loss
+\begin{equation}\label{eq:fdcloss}
+\begin{aligned}
+ D_{gw}&=\int_{-\infty}^{\infty}\bigl[\widehat F_{gw}(u)-F_{gw}(u)\bigr]^2\,du,\\
+ \ell_w(\lambda)&=\frac{W}{G}\sum_{g=1}^G\frac{1}{N_g}
+ \left[\sum_{t\in J_{gw}}\left(\frac{\widehat d_{gt}-d_{gt}}{c_g}\right)^2
+       +\lambda n_{gw}\frac{D_{gw}}{c_g}\right].
+\end{aligned}
+\end{equation}
+An empty set contributes zero. The factor \(n_{gw}/N_g\) weights each window by its share of the gauge's valid hours. For evaluation we computed one divergence over the entire scoring period at each outlet or divide and divided it by the reference standard deviation for that period plus \(0.05~\rate\).
+
+\topic{Measured outlets.} For each seed (101, 211 and 353), we fitted \(\lambda=0,0.1,1\) from the same initial weights. Eight of the 41 regional basins supplied 116 divides and eight outlet records. We trained on water years 2002--2011 and selected among passes 7, 10 and 14 by hydraulic replay on those outlets in water year 2012. We scored four other basins from the 41 in the same year. Their initialization began in December 2008. We timed 14 passes of 522 updates on the GB10, excluding calibration and replay.
+
+\topic{Known local runoff.} We repeated the nine fits with synthetic outlet targets. We multiplied precipitation by 1.8 in the upper elevation half of each basin by area and by 0.2 in the lower half, swapping factors after dry gaps of at least 24~h. Area weighting within a split divide preserved the hourly basin mean. We routed runoff from four stores to the eight outlets (Appendix~\ref{app:stores}). These synthetic gauge records supplied all training targets. After a December 2008 warm-up we fitted 52 weeks from 1 January 2009 for 100 passes and scored the next 26 weeks.
+
+For area fractions \(p_r=a_r/A_g\), define the local deviation \(R'_{rt}=R_{rt}-\sum_j p_jR_{jt}\) separately for the reference and prediction. For each basin we computed
+\begin{equation}\label{eq:fdcspatial}
+ S=1-\frac{\sum_{r,t}p_r(\widehat R'_{rt}-R'_{rt})^2}{\sum_{r,t}p_r(R'_{rt})^2}.
+\end{equation}
+Uniform runoff scores zero. Exact recovery of the deviations scores one. For each coefficient we pooled the three seeds and counted cases with \(E\geq0.50\) and \(|B_V|\leq25\%\). For shared and spatially varying precipitation, we sorted each reference series in descending order. We counted ranks where the routed outlet depth fell outside the local range by more than \(10^{-10}~\rate\).
+
+\clearpage
+\subsection{Known local rates permit a gradient check}\label{sec:fdcgrad}
+The synthetic reference in Appendix~\ref{app:stores} provides a target at every divide. We measured the alignment of local and outlet loss gradients at passes 25 and 100 of the residual-only fit with seed 101 and spatially varying precipitation. At each checkpoint we replayed the same 52 fitting weeks with fixed weights, dropout off and the recurrent boundaries of Section~\ref{sec:v11state}.
+
+\topic{Errors at different spatial scales.} Let \(e_{rt}=\widehat R_{rt}-R_{rt}\) and \(\bar e_{gt}=\sum_{r\in g}p_r e_{rt}\). For a week of \(H=168\) hours and \(G=8\) outlets, we used the local and spatial losses
+\begin{align}
+ J_{\rm local} &= \frac{1}{GH}\sum_{g,t}\frac{1}{c_g^2}\sum_{r\in g}p_r e_{rt}^2,\\
+ J_{\rm spatial} &= \frac{1}{GH}\sum_{g,t}\frac{1}{c_g^2}
+          \sum_{r\in g}p_r(e_{rt}-\bar e_{gt})^2 .
+\end{align}
+Their difference is the normalized mean squared error in basin-average runoff. A uniform additive error over all divides at one hour contributes only to this difference.
+
+\topic{Shared weights.} Let \(R\) denote the hourly residual component of Eq.~\eqref{eq:fdcloss} and \(F\) its duration component before multiplication by \(\lambda\). At identical predictions we differentiated \(R\), \(R+0.1F\), \(R+F\) and \(F\) with respect to the full parameter vector \(\theta\). For each outlet objective \(L\) and each reference loss \(J\), we computed
+\begin{equation}
+ C(L,J)=\frac{\nabla_\theta L\cdot\nabla_\theta J}
+ {\lVert\nabla_\theta L\rVert_2\lVert\nabla_\theta J\rVert_2}.
+\end{equation}
+A positive cosine places the two gradients at an acute angle or in the same direction. We reported the median over weeks and counted positive values. We also calculated the cosine after averaging gradients over weeks. For a third calculation we evaluated one FDC over all 8,736 fitting hours, then passed its hourly derivatives through the same sequence of windows. The weights stayed fixed throughout these calculations.
+
+\topic{Redistribution at fixed volume.} We next treated positive runoff values as independently adjustable. We summed the derivatives for each divide-hour over all target windows that used its runoff. If \(g_{rt}\) denotes this derivative, the direction in the area-weighted metric has components \(g_{rt}/p_r\). We subtracted their area-weighted mean over the positive divides at each hour. This projection preserves total generated runoff at that hour. We used the same projection for the local error and computed the cosine with inner product \(\sum_{r,t}p_r x_{rt}y_{rt}\) within each basin. We repeated the calculation with both the synthetic reference and prediction routed through Eq.~\eqref{eq:regional} to control for differences between routers.

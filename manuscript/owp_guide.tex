@@ -1,0 +1,28 @@
+\section{The appendix separates runoff, timing and transfer}
+
+\subsection{Paired hydrographs measure channel delay}
+In timing plots, maximize the correlation of reference flow at hour $t$ with simulated flow at $t+k$ over the same valid interior hours. Positive $k$ means late arrival. Search integer lags within $\pm24$~h on measured records.
+
+\topic{\hyperlink{diagnostic5.2}{A5}. Checkpoint replay.} At each of three passes, compare the sum of local inflows and the routed discharge with the same observations. Lines connect the 41-gauge medians of hourly NSE or lag. Movement toward zero lag indicates closer timing.
+
+\topic{\hyperlink{diagnostic6.2}{A6}. Synthetic timing.} Compare each fit with known basin runoff before routing and synthetic gauge flow afterward. Search $\pm48$~h and interpolate each interior peak quadratically. Crosses show the delay from one traversal and the extra delay from a second.
+
+\topic{\hyperlink{diagnostic8.2}{A8}. Channel sensitivity.} Average twelve five-minute Muskingum--Cunge outputs per hour. Rank basins by the sum of absolute hourly differences from Saint-Venant flow divided by its annual sum. For ranks 21, 40 and 41, compare flows from 48 hours before to 72 hours after the largest discrepancy.
+
+\topic{\hyperlink{diagnostic39.2}{A39}. Travel in the loss.} Fit with and without travel for 7,308 updates. Route each fit once. The distance from zero gives the timing offset in water year 2012.
+
+\subsection{Storm tests separate local and outlet responses}
+\topic{\hyperlink{diagnostic10.2}{A10}. Runoff ratios.} Plot observed and generated runoff per 100~mm of precipitation using totals on matched hours. The band marks $\pm25\%$ bias. Symbols mark fitting-period terciles.
+
+\topic{\hyperlink{diagnostic12.2}{A12}. Millers Creek.} Sum precipitation in six-hour blocks. Convert depth to flow by area. Compare observed, direct and routed hourly peaks. Replacing AORC precipitation with NLDAS from identical initial states isolates rainfall sensitivity.
+
+\topic{\hyperlink{diagnostic21.2}{A21}. Offset pulses.} Convolve a 12-hour pulse with cyclic differences among three travel responses. Divide total absolute outlet change by the area-weighted sum of absolute local changes. Small fractions indicate cancellation. The control permutes paths.
+
+\topic{\hyperlink{diagnostic23.2}{A23}. Storm reversal.} Reflect local rain about the hourly basin mean. Recompute synthetic truth and local NSE by elevation rank. The largest running 168-hour squared error sum divided by total squared error measures concentration in one week.
+
+\subsection{Replays trace memory and the effect of record length}
+\topic{\hyperlink{diagnostic14.2}{A14}. State history.} Count hours from 00 UTC on 1 October 2001. Shift each target interval back 336 hours. Its shifted end marks the detached state passed to the next row. Green intervals cover each target hour once.
+
+\topic{\hyperlink{diagnostic26.2}{A26}. Green River.} Add 12~mm in six hours. Sum hourly runoff differences from a control for 183 days. Repeat both runs without later rain to isolate the effect of subsequent storms.
+
+\topic{\hyperlink{diagnostic30.2}{A30}. Record length.} Pair short and decade fits on identical gauge hours at similar update counts. Plot each NSE at $1/(2-\mathrm{NSE})$. The diagonal marks identical scores for the two record lengths.

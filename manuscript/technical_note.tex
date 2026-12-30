@@ -1,0 +1,46 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage{preprint}
+\newcommand{\shorttitle}{Distributed LSTM training for NextGen}
+\begin{document}
+\preprinttitle{TECHNICAL NOTE\quad / \quad PREPRINT}{Training a distributed rainfall--runoff LSTM for NextGen with downstream gauge records}
+\begin{abstract}
+\noindent
+A stream gauge records the combined response of many upstream catchments. We used hourly discharge at 60 gauges to train one long short-term memory network (LSTM) on 2,888 catchments. Each catchment received local precipitation, air temperature, elevation and slope and retained its own recurrent state. Hydraulic travel responses connected outlet errors to upstream runoff during fitting. We selected weights by simulating the river networks with a nonlinear channel solver. In each of 14 training passes, every catchment had at least one window in which the loss was sensitive to positive local runoff. We applied the selected weights to 20 withheld watersheds during eight subsequent months. Median hourly Nash--Sutcliffe efficiency was 0.605 and median absolute volume bias was 17.0\%. Twelve watersheds met both evaluation criteria. These results document the reach of the training signal and the performance of the resulting model at independent outlets.
+\end{abstract}
+
+\section{One downstream record constrains many runoff predictions}
+\phase{Study design}
+Rainfall on two tributaries can reach a common gauge at different times. To train a model of local runoff with that gauge, we need to relate each hourly discharge error to earlier runoff throughout the upstream network. A research agenda for hydrology and machine learning proposes testing how process knowledge enters predictive models \citep{nearing2021role}. Here, channel hydraulics determine the path from an observed discharge error to the local runoff predictions that contribute to it.
+
+NextGen connects catchment models through a common hydrofabric \citep{ogden2026nextgen}. An application in New England evaluated a basin-trained LSTM on 1,000 subcatchments using regional flow-duration curves \citep{frame2025machine}. We train at the catchment scale of a NextGen realization. A convolutional formulation of river routing provides a way to differentiate outlet discharge with respect to earlier runoff \citep{hascoet2026}. We use this relation to train shared weights and check which catchments receive a gradient. We then evaluate the selected weights on separate watersheds. An evaluation of unseen extremes examined peak discharge errors by event return period \citep{song2026physics}. We report the simulated and observed maxima over the available test period alongside hourly efficiency and volume bias.
+
+\section{A shared runoff model learns from 60 outlets}\label{sec:ngmethods}
+\subsection{The watershed assignment precedes training}
+We screened 507 U.S. Geological Survey (USGS) stations and selected 80 watersheds in 24 states with disjoint upstream networks and at least 80\% discharge coverage in each scored period. A stratified draw reserved 20 watersheds with 951 catchments. We used snow fraction, aridity and precipitation seasonality from the CAMELS attributes to define the strata \citep{addor2017}. The high snow group had snow fraction of at least 0.40. The dry group had snow fraction below 0.20 and aridity above 1.5. The 60 source watersheds supplied the records for scaling, training and selection.
+
+\phase{Methods}
+\input{note_fit}
+\input{ngiab_evaluation}
+
+\clearpage
+\phase{Training and selection}
+\section{One regional fit produced hourly flows at 80 outlets}
+\input{ngiab_results}
+\input{ngiab_splits}
+
+\clearpage
+\phase{Interpretation}
+\section{Training coverage and outlet accuracy answer separate questions}
+The derivative check traces the path from a gauge observation through the channel calculation to an upstream prediction. In the final pass, nine catchments had at least one eligible window without a detectable derivative at positive runoff. These nine catchments belonged to three watersheds. The check identifies where to inspect the interaction of observed hours, travel time and the nonnegative runoff output.
+
+The withheld watersheds test the full calculation with fixed weights. The two evaluation criteria summarize hourly squared errors and total volume. A hydrograph can satisfy both and still miss the largest flow. For example, the Hoh River simulation had \(E=0.769\) and \(B=+6.5\%\), with a maximum 45.4\% below the measured maximum.
+
+\subsection{Limitations and next steps}
+This experiment evaluates one training procedure. It has no independent training baseline and cannot attribute the observed scores to any individual design choice. A derivative establishes sensitivity of the loss. Compensating errors among tributaries can still produce similar outlet discharge. Interior gauges or independent water balances would test local runoff estimates.
+
+The test ends in May. Three high snow fraction basins and one dry basin provide few replicates. Period maxima can occur during different events. The resampling ranges condition on one model and calendar. They omit spatial dependence, stratification and variability across years and fits. A sample-size study examined temporal validation with 13 to 531 training watersheds \citep{gauchsample2021}. Testing spatial transfer across training populations here would require nested samples, repeated fits and a common set of withheld rivers observed over complete water years.
+
+\topic{Data and code.} The accompanying source contains per-catchment window counts, station assignments, gauge scores and plotting code. The \href{https://github.com/DualEarth/NeuralNgen}{NeuralNgen repository} provides the training and scoring implementation.
+
+\begingroup\renewcommand{\small}{\fontsize{8.5}{10}\selectfont}\setlength{\bibsep}{2pt}\printrefs\endgroup
+\end{document}

@@ -1,0 +1,32 @@
+\subsection{The loss was sensitive to runoff in all 2,888 divides}\label{sec:ngcoverage}
+All 14 training passes included at least one window with a detectable derivative at positive runoff for every divide. Depending on the availability of discharge observations, each divide had 184 to 209 eligible windows per pass. Across the 60 networks, all 2,926 optimizer updates had a nonzero gradient norm.
+
+In pass 14, 2,879 divides met the derivative criterion in every eligible window (Figure~\ref{fig:training_coverage}a). The remaining nine met it in at least 95.6\% of their eligible windows. In total, 593,267 of 593,294 eligible combinations of divide and window met the criterion.
+
+\fig{training_coverage}{The training signal reached upstream divides in all 60 watersheds.}{Panel a counts divides with a detectable derivative at positive runoff in every eligible window of a pass. Panel b counts outlets by the criteria they met in the validation year at the selected pass. Each divide contributes once per pass in panel a. Each gauge contributes once in panel b.}
+
+\subsection{Source validation selected pass 14}\label{sec:ngselection}
+The selected weights gave a median hourly efficiency of 0.585 and a median absolute volume bias of 26.9\% on the 60 source gauges in water year 2023 (Table~\ref{tab:ngselection}). Of these gauges, 36 met the efficiency criterion and 26 met the volume criterion. Eighteen met both (Figure~\ref{fig:training_coverage}b).
+
+\begin{blocktable}{ngselection}{\topic{Three evaluations used the same 60 source watersheds.} The first efficiency column covers fitting dates. The remaining scores use the following water year. The last column counts joint successes.}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrr@{}}
+\toprule
+Pass & Fit median \(E\) & Validation median \(E\) & Median \(B\) & Median \(|B|\) & Both\\
+\midrule
+7  & 0.404 & 0.009 & \(+34.0\%\) & 44.1\% & 6\\
+10 & 0.614 & 0.413 & \(+29.3\%\) & 32.0\% & 17\\
+14 & 0.677 & 0.585 & \(-13.8\%\) & 26.9\% & 18\\
+\bottomrule
+\end{tabular*}
+\end{blocktable}
+
+\clearpage
+\phase{Spatial transfer}
+\subsection{Twelve of 20 withheld gauges met both criteria}\label{sec:ngtransferout}
+Across the 20 reserves, 115,129 of 117,120 possible gauge hours had observations from October 2023 through May 2024. Median \(E\) was 0.605, median \(|B|\) was 17.0\%, and the joint success fraction was 0.60. The corresponding resampling ranges were 0.349 to 0.723, 14.3\% to 32.2\%, and 0.40 to 0.80.
+
+\fig{reserve_skill}{Twelve withheld watersheds met both hourly and volume criteria.}{Each row shows one withheld watershed. Circles indicate gauges meeting both targets and diamonds indicate the others. Shading marks accepted values. The third column compares the largest simulated and observed flows over common available hours. A value of \(-50\%\) means the simulated maximum was half the observed maximum.}
+
+Eleven of the 12 qualifying gauges had simulated maxima below the observed values. At four, the simulated maximum was below half the observed value. The median \(P\) among the 12 was \(-41.8\%\). Across all 20 gauges, 16 maxima and 14 volumes fell short. At Dry Frio River, the observed maximum was only 0.199~\flow{} and the simulated maximum reached 4.26~\flow. At Little Bighorn River the simulation exceeded the observed volume by 185\%.
+
+Five gauges had negative \(E\), including all three in the high snow fraction group and the single dry gauge. Across the combined record, 12 gauges met both targets and 19 had a volume deficit. Ten of the same gauges qualified in the combined and later periods.
